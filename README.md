@@ -4,16 +4,7 @@
 > forked at upstream commit `82b5650`. It is maintained independently and is **not affiliated with the
 > upstream author or with the DDEV project**.
 >
-> Why this fork:
-> - **Security:** upstream builds `ddev` calls as shell strings, so tool arguments (SQL queries, commands,
->   project names) can execute commands on the **host**. This fork switches to shell-free process calls.
-> - **Read *and* write workflows** with explicit, opt-in write access.
-> - **Framework helpers** for Laravel (Artisan, logs, queues) and Node frontends (Next.js, Nuxt, React).
->
-> **Status:** the tool list below describes the target feature set. Currently implemented are only
-> `ddev_project_status`, `ddev_list_projects`, `ddev_db_query`, `ddev_exec_command` and
-> `ddev_composer_command`. Do not run the current code with untrusted input until the security
-> rework is done.
+> A personal continuation of the project, adapted to my own needs.
 
 ## Overview
 
