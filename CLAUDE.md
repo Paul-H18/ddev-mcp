@@ -29,7 +29,16 @@ ohne Shell mit Argument-Array (`execFileSync("ddev", [...])`). Eingaben aus Tool
 ## Befehle
 
 ```bash
-npm run build
 npm run lint:check
-npm test        # braucht eine laufende DDEV-Installation
+npm run typecheck
+npm run build
+npm test                  # Unit-Tests in tests/unit/, ohne DDEV (läuft auch in CI)
+npm run test:integration  # Integrationstests gegen echtes DDEV, nur lokal
 ```
+
+## CI
+
+- `ci.yml`: bei Push/PR auf `dev` nur Lint, Typecheck, Build, Unit-Tests und `npm audit`.
+  Die DDEV-Integrationstests laufen in CI nur manuell (Run workflow, Option „integration“).
+- `release.yml`: bei Tag `vX.Y.Z` (muss zur Version in `package.json` passen) Paket bauen
+  und als GitHub-Release mit `.tgz` veröffentlichen.

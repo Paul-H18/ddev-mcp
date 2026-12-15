@@ -1,90 +1,61 @@
-name: GitHub Release
+name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
-  build-and-release:
+  release:
     runs-on: ubuntu-latest
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        registry-url: 'https://registry.npmjs.org'
+      - uses: actions/checkout@v7
 
-    - name: Setup DDEV
-      uses: ddev/github-action-setup-ddev@v1
-      with:
-        autostart: false
-        
-    - name: Install dependencies
-      run: npm ci
-      
-    - name: Build TypeScript
-      run: npm run build
-      
-    - name: Run tests (if available)
-      run: npm test --if-present
-      
-    - name: Get package info
-      id: package
-      run: |
-        echo "name=$(node -p "require('./package.json').name")" >> $GITHUB_OUTPUT
-        echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
-        
-    - name: Create NPM package
-      run: npm pack
-      
-    # NPM publishing disabled - focusing on GitHub releases first
-    # - name: Publish to NPM
-    #   run: npm publish
-    #   env:
-    #     NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        
-    - name: Create Release
-      uses: softprops/action-gh-release@v1
-      with:
-        name: Release ${{ github.ref_name }}
-        body: |
-          ## Changes
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
 
-          Release ${{ steps.package.outputs.version }} of DDEV MCP Server
+      - name: Tag must match package.json version
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
 
-          ### Installation
+      - run: npm ci
+      - run: npm run lint:check
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
 
-          Download the NPM package below and install locally:
-          ```bash
-          npm install -g ./${{ steps.package.outputs.name }}-${{ steps.package.outputs.version }}.tgz
-          ```
+      - name: Pack
+        id: pack
+        run: echo "file=$(npm pack --silent)" >> "$GITHUB_OUTPUT"
 
-          ### Alternative Installation (Build from Source)
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: ${{ steps.pack.outputs.file }}
+          body: |
+            ### Installation
 
-          ```bash
-          git clone https://github.com/AkibaAT/ddev-mcp.git
-          cd ddev-mcp
-          git checkout ${{ github.ref_name }}
-          npm install && npm run build
-          npm install -g .
-          ```
+            ```bash
+            npm install -g ./${{ steps.pack.outputs.file }}
+            ```
 
-          ### Requirements
+            Or build from source:
 
-          - Node.js 20+ (cross-platform)
-          - DDEV installed and accessible
+            ```bash
+            git clone https://github.com/Paul-H18/ddev-mcp.git
+            cd ddev-mcp
+            git checkout ${{ github.ref_name }}
+            npm ci && npm run build
+            npm install -g .
+            ```
 
-          See README.md for configuration and usage instructions.
-        files: |
-          ${{ steps.package.outputs.name }}-${{ steps.package.outputs.version }}.tgz
-        draft: false
-        prerelease: false
+            Requires Node.js 20+ and DDEV.

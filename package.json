@@ -32,14 +32,14 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "node --loader ts-node/esm index.ts",
-    "test": "jest --verbose",
-    "test:ci": "jest --ci --maxWorkers=1 --verbose --no-cache",
-    "test:watch": "jest --watch --verbose",
-    "test:debug": "jest --verbose --no-cache --runInBand",
+    "dev": "node --loader ts-node/esm src/index.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "lint:check": "eslint . --max-warnings 0"
+    "lint:check": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:integration": "jest --config jest.integration.config.cjs --runInBand --verbose"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^0.6.1",

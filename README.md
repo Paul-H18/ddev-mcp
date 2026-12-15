@@ -381,9 +381,10 @@ npm run lint:check  # Run ESLint with strict checking (CI)
 ### Testing
 
 ```bash
-npm run test        # Run tests
-npm run test:watch  # Run tests in watch mode
-npm run test:ci     # Run tests for CI (with coverage)
+npm test                  # Unit tests (fast, no DDEV needed; also run in CI)
+npm run test:watch        # Unit tests in watch mode
+npm run test:integration  # Integration tests against real DDEV projects (slow, run locally)
+npm run typecheck         # TypeScript type check without emitting
 ```
 
 ## License
