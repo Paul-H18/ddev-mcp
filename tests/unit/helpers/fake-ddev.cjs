@@ -37,9 +37,70 @@ const MAIL = {
   HTML: '<a href="https://app.ddev.site/confirm?token=1&amp;x=2">Confirm</a> <a href="mailto:a@b.c">m</a>',
 };
 
+// `ddev exec … -- php artisan <command> --no-interaction --no-ansi …`
+const artisanAt = args.indexOf("artisan");
+const artisanCommand = artisanAt > 0 && args[artisanAt - 1] === "php" ? args[artisanAt + 1] : undefined;
+// `ddev exec … -- [timeout …] php -r <script> -- <args>`
+const phpScriptAt = args.indexOf("-r");
+const RESULT = "__DDEV_MCP_RESULT__";
+
+const ARTISAN = {
+  list: () => JSON.stringify({ commands: ["migrate", "migrate:fresh", "db:wipe", "make:model", "optimize:clear", "about"].map((name) => ({ name })) }),
+  about: () =>
+    args.includes("--only=drivers")
+      ? JSON.stringify({ drivers: { database: process.env.FAKE_DDEV_DB_DRIVER || "mysql" } })
+      : `Warning: something on boot\n${JSON.stringify({ environment: { laravel_version: "13.0.0" } })}`,
+  // Laravel 13 prints [] when no route matches.
+  "route:list": () =>
+    process.env.FAKE_DDEV_NO_ROUTES ? "[]" : JSON.stringify([{ method: "GET|HEAD", uri: "/", name: null, action: "Closure" }]),
+  "migrate:status": () =>
+    " Migration name .. Batch / Status \n 0001_01_01_000000_create_users_table ....... [1] Ran \n 2026_12_16_000000_create_posts_table ....... Pending \n",
+  "schedule:list": () => "[]",
+  "queue:failed": () => JSON.stringify([{ id: "5b9c", connection: "database", queue: "default", class: "App\\Jobs\\X", failed_at: "2026-12-16", token: "abc" }]),
+  "model:show": () => JSON.stringify({ class: "App\\Models\\User", attributes: [] }),
+  "horizon:status": () =>
+    process.env.FAKE_DDEV_HORIZON_INACTIVE
+      ? (process.stdout.write("Horizon is inactive.\n"), process.stderr.write("Failed to execute command: exit status 2\n"), process.exit(1))
+      : "Horizon is running.",
+  test: () =>
+    process.env.FAKE_DDEV_TESTS_FAIL
+      ? (process.stdout.write("FAILED Tests\\Feature\\ExampleTest\nTests: 1 failed\n"), process.stderr.write("Failed to execute command: exit status 1\n"), process.exit(1))
+      : "Tests: 2 passed",
+  "horizon:supervisors": () => "",
+};
+
 const curlUrl = () => args.find((a) => a.startsWith("http://127.0.0.1:8025/")) || "";
 
-if (args[0] === "describe" && args[1] === "-j") {
+if ((args[0] === "list" || args[0] === "describe") && process.env.FAKE_DDEV_DOWN) {
+  process.stderr.write("Docker is not running\n");
+  process.exit(1);
+} else if (artisanCommand !== undefined && args.includes("FAIL")) {
+  process.stderr.write("simulated artisan failure\n");
+  process.exit(1);
+} else if (artisanCommand !== undefined) {
+  const answer = ARTISAN[artisanCommand];
+  process.stdout.write(answer ? `${answer()}\n` : "ok\n");
+} else if (args[0] === "exec" && phpScriptAt > 0) {
+  if (process.env.FAKE_DDEV_PHP_TIMEOUT) {
+    process.stderr.write("Failed to execute command: exit status 137\n");
+    process.exit(1);
+  }
+  // Echo the script arguments; FAKE_DDEV_PHP_RESULT replaces the result. The
+  // config of "database" (safety snapshot check) has its own answer.
+  const scriptArgs = args.slice(args.indexOf("--", phpScriptAt) + 1);
+  const database = {
+    default: "mysql",
+    connections: {
+      mysql: { driver: process.env.FAKE_DDEV_DB_DRIVER || "mysql", host: process.env.FAKE_DDEV_DB_HOST || "db" },
+      external: { driver: "mysql", host: "db.example.com" },
+    },
+  };
+  const result =
+    scriptArgs.length === 1 && scriptArgs[0] === "database" && !process.env.FAKE_DDEV_PHP_RESULT
+      ? JSON.stringify(database)
+      : process.env.FAKE_DDEV_PHP_RESULT || JSON.stringify(scriptArgs);
+  process.stdout.write(`booting\n${RESULT}\n${result}`);
+} else if (args[0] === "describe" && args[1] === "-j") {
   const name = args[2] || "current";
   if (name === "missing") {
     process.stderr.write(`could not find project ${name}\n`);

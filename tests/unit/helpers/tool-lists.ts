@@ -60,3 +60,26 @@ export const DESTRUCTIVE_TOOLS = [
   "ddev_stop_project",
   "ddev_xdebug",
 ];
+
+/** Laravel tools offered in read mode in a Laravel project (sorted, without Horizon/Telescope). */
+export const LARAVEL_READ_TOOLS = [
+  "ddev_laravel_about",
+  "ddev_laravel_config",
+  "ddev_laravel_failed_jobs",
+  "ddev_laravel_log",
+  "ddev_laravel_migrations_status",
+  "ddev_laravel_models",
+  "ddev_laravel_routes",
+  "ddev_laravel_schedule",
+];
+
+/** Laravel tools added from write mode on (sorted). */
+export const LARAVEL_WRITE_TOOLS = [
+  "ddev_laravel_artisan",
+  "ddev_laravel_cache_clear",
+  "ddev_laravel_migrate",
+  "ddev_laravel_pint",
+  "ddev_laravel_queue_retry",
+  "ddev_laravel_test",
+  "ddev_laravel_tinker",
+];

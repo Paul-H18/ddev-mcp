@@ -1,22 +1,24 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { tools as defaultTools } from "./tools/index.js";
-import { getProjectStatus, listProjects } from "./project-service.js";
+import { getProjectStatus, listProjects, projectRoot } from "./project-service.js";
 import { targetCwd, type ProjectTarget } from "./ddev-command.js";
 import { errorResult, type ServerConfig, type ToolDefinition } from "./mcp-helpers.js";
 import { InputError, assertProjectName } from "./validation.js";
 import { accessLevelFromFlags, allows, type AccessLevel } from "./access-policy.js";
-import { ddevRootsFromUris } from "./project-roots.js";
+import { ddevRootsFromUris, findDdevRoot } from "./project-roots.js";
+import { detectLaravel, laravelForTarget, type LaravelInfo } from "./laravel-service.js";
 import { VERSION } from "./version.js";
 
 export type { ServerConfig };
 
 const ROOTS_TIMEOUT_MS = 5_000;
+const FRAMEWORK_RETRY_MS = 5_000;
 
 export class DDEVMCPServer {
   readonly server: McpServer;
@@ -24,6 +26,15 @@ export class DDEVMCPServer {
   private readonly config: ServerConfig;
   private readonly tools: ToolDefinition[];
   private rootsCache?: Promise<string[]>;
+  /** Project folders of the last workspace check. */
+  private workspaceDirs?: string[];
+  /** Registered tools that need a framework; enabled only when the workspace has it. */
+  private readonly frameworkTools: { tool: ToolDefinition; handle: RegisteredTool }[] = [];
+  private frameworkChain: Promise<void> = Promise.resolve();
+  private markInitialized!: () => void;
+  private readonly initialized = new Promise<void>((resolve) => {
+    this.markInitialized = resolve;
+  });
 
   /** `toolList` exists for tests; the CLI always uses the built-in tools. */
   constructor(config: ServerConfig = {}, toolList: ToolDefinition[] = defaultTools) {
@@ -37,12 +48,79 @@ export class DDEVMCPServer {
     this.server = new McpServer({ name: "ddev-mcp", version: VERSION });
     this.server.server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
       this.rootsCache = undefined;
+      this.refreshFrameworkTools();
     });
+    this.server.server.oninitialized = () => {
+      // The client's roots can only be asked for now.
+      if (this.server.server.getClientCapabilities()?.roots) this.refreshFrameworkTools();
+      this.markInitialized();
+    };
 
     for (const tool of this.enabledTools()) {
       this.registerTool(tool);
     }
     this.registerResources();
+    this.refreshFrameworkTools();
+  }
+
+  /**
+   * Re-check which framework tools fit the workspace project and enable or
+   * disable them; the SDK tells the client via tools/list_changed. Runs one
+   * after another, so the latest check wins.
+   */
+  refreshFrameworkTools(options: { retry?: boolean; knownDirs?: boolean } = {}): void {
+    if (this.frameworkTools.length === 0) return;
+    this.frameworkChain = this.frameworkChain.then(async () => {
+      let found: LaravelInfo[];
+      try {
+        const dirs = options.knownDirs && this.workspaceDirs ? this.workspaceDirs : await this.workspaceDirectories();
+        this.workspaceDirs = dirs;
+        found = dirs.map((dir) => detectLaravel(dir)).filter((info): info is LaravelInfo => info !== null);
+      } catch (error) {
+        // Keep the current tool list; try again once (e.g. DDEV was still starting).
+        console.error(`Could not check the workspace for Laravel: ${error instanceof Error ? error.message : String(error)}`);
+        if (options.retry !== false) setTimeout(() => this.refreshFrameworkTools({ retry: false }), FRAMEWORK_RETRY_MS).unref();
+        return;
+      }
+      const packages = new Set(found.flatMap((info) => [...info.packages]));
+      for (const { tool, handle } of this.frameworkTools) {
+        const wanted = found.length > 0 && (!tool.requires?.package || packages.has(tool.requires.package));
+        if (handle.enabled !== wanted) {
+          if (wanted) handle.enable();
+          else handle.disable();
+        }
+      }
+    });
+  }
+
+  /** Resolves once the client is initialized and no framework check is pending (for tests). */
+  async frameworkSettled(): Promise<void> {
+    await this.initialized;
+    let chain: Promise<void>;
+    do {
+      chain = this.frameworkChain;
+      await chain;
+    } while (chain !== this.frameworkChain);
+  }
+
+  /**
+   * Project folders of the workspace: the single project, else the DDEV projects
+   * in the client's roots, else the project around the server's directory.
+   * If none of these exists, every DDEV project counts, so a client without
+   * a workspace still gets the tools; each call then checks its target.
+   */
+  private async workspaceDirectories(): Promise<string[]> {
+    let dirs: string[];
+    if (this.config.defaultProjectName) {
+      dirs = [await projectRoot({ name: this.config.defaultProjectName })];
+    } else {
+      dirs = await this.ddevRoots();
+      if (dirs.length === 0) {
+        const own = findDdevRoot(process.cwd());
+        dirs = own ? [own] : (await listProjects()).map((p) => p.approot).filter((dir) => typeof dir === "string" && dir);
+      }
+    }
+    return dirs;
   }
 
   /** Tools offered under the current configuration. */
@@ -97,7 +175,7 @@ export class DDEVMCPServer {
       Object.entries(tool.inputSchema).filter(([key]) => !(this.config.defaultProjectName && key === "project_name"))
     );
 
-    this.server.registerTool(
+    const handle = this.server.registerTool(
       tool.name,
       {
         description: tool.description,
@@ -108,12 +186,22 @@ export class DDEVMCPServer {
       async (args: Record<string, unknown>) => {
         try {
           const project = await this.resolveTarget(args.project_name as string | undefined);
-          return await tool.handler(args, { accessLevel: this.accessLevel, project });
+          // The tool list follows the workspace, but project_name can point elsewhere.
+          const laravel = tool.requires ? await laravelForTarget(project, tool.requires.package) : undefined;
+          return await tool.handler(args, { accessLevel: this.accessLevel, project, laravel });
         } catch (error) {
           return errorResult(error);
+        } finally {
+          // A write may have turned a project into a Laravel app or added a package
+          // (composer require, create-project). Re-reading the known folders needs no ddev call.
+          if (this.accessLevel !== "read") this.refreshFrameworkTools({ knownDirs: true });
         }
       }
     );
+    if (tool.requires) {
+      handle.disable();
+      this.frameworkTools.push({ tool, handle });
+    }
   }
 
   private registerResources(): void {

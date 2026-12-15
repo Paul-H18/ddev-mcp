@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 // Keep in sync with global-setup.ts.
 const STATE_FILE = join(tmpdir(), "ddev-mcp-integration-state.json");
-const PROJECT_NAMES = ["ddev-mcp-it-mysql", "ddev-mcp-it-pg"];
+const PROJECT_NAMES = ["ddev-mcp-it-mysql", "ddev-mcp-it-pg", "ddev-mcp-it-laravel"];
 
 /** Delete the test projects (containers and volumes) and their folders. */
 export default async function globalTeardown(): Promise<void> {

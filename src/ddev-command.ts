@@ -16,6 +16,11 @@ export interface RunOptions {
    * that only read: hooks may run commands, even on the host (exec-host).
    */
   skipHooks?: boolean;
+  /**
+   * On failure, put stdout and stderr into the error message (for tools whose
+   * report is on stdout even when they exit non-zero, e.g. test runners).
+   */
+  fullOutputOnError?: boolean;
 }
 
 export interface RunResult {
@@ -60,6 +65,7 @@ export function runDdevFull(args: string[], options: RunOptions = {}): Promise<R
       (error, stdout, stderr) => {
         if (error) {
           const detail =
+            (options.fullOutputOnError ? [clean(stdout), clean(stderr)].filter(Boolean).join("\n") : "") ||
             clean(stderr) ||
             clean(stdout) ||
             (error.killed ? `timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS} ms` : error.message);

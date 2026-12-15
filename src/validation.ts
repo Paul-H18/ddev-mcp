@@ -143,3 +143,48 @@ export function splitArgs(input: string): string[] {
   if (hasToken) args.push(current);
   return args;
 }
+
+/** Eloquent model class, e.g. User or App\Models\User. */
+export function assertModelName(name: string): string {
+  return assertPattern(
+    "model name",
+    name,
+    /^[A-Za-z_][A-Za-z0-9_]*(\\[A-Za-z_][A-Za-z0-9_]*){0,15}$/,
+    "only a PHP class name (letters, digits, '_', namespaces with '\\')."
+  );
+}
+
+/** Laravel config key in dot notation, e.g. database.connections.mysql. */
+export function assertConfigKey(key: string): string {
+  return assertPattern(
+    "config key",
+    key,
+    /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,199}$/,
+    "only letters, digits, '_', '-' and '.' (dot notation)."
+  );
+}
+
+/** A bare log file name in storage/logs. */
+export function assertLogFileName(name: string): string {
+  return assertPattern(
+    "log file name",
+    name,
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.log$/,
+    "only a file name ending in .log, without path."
+  );
+}
+
+/** Failed job ID: a UUID, a number or 'all'. */
+export function assertJobId(id: string): string {
+  return assertPattern("job ID", id, /^(all|[0-9]{1,20}|[A-Za-z0-9][A-Za-z0-9-]{7,63})$/, "a UUID, a number or 'all'.");
+}
+
+/** Artisan command name, e.g. make:model or optimize:clear. */
+export function assertArtisanCommand(name: string): string {
+  return assertPattern(
+    "artisan command",
+    name,
+    /^[a-z][a-z0-9_-]*(:[a-z0-9_-]+)*$/,
+    "only a command name like make:model (lowercase letters, digits, ':', '_', '-')."
+  );
+}

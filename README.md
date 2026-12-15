@@ -60,11 +60,38 @@ The lowest access level each tool needs is shown in brackets (see [Access levels
 - `ddev_xdebug` - Xdebug `status` [read], `on`/`off`/`toggle` [write]
 - `ddev_mailpit` - Read mails caught by Mailpit: `list`, `latest`, `get` with subject, text and extracted links [read]; `delete_all` [write]
 
+#### Laravel
+
+These tools only appear when the workspace project is a Laravel app: an `artisan` file and `laravel/framework`
+in `composer.json` (in the project root, or in `composer_root` if `.ddev/config.yaml` sets it). The workspace
+project is the single project, else the DDEV project in the client's roots, else the one around the server's
+directory. If none of these exists (e.g. Claude Desktop without `--single-project`), they appear when any DDEV
+project is a Laravel app. The list is updated while the server runs (`tools/list_changed`), and every call checks
+that its target project is a Laravel app. Artisan runs in the web container (`ddev exec`).
+
+- `ddev_laravel_about` - App overview (`artisan about`) [read]
+- `ddev_laravel_routes` - Routes as JSON, filtered by path, method or name [read]
+- `ddev_laravel_migrations_status` - Which migrations ran (batch) and which are pending [read]
+- `ddev_laravel_models` - Model classes in `app/Models`, or attributes and relations of one model (`model:show`) [read]
+- `ddev_laravel_schedule` - Scheduled tasks with their next run [read]
+- `ddev_laravel_config` - Config values (`config('key')`) with passwords, keys, tokens and URL credentials masked [read]
+- `ddev_laravel_log` - Recent entries of `storage/logs/*.log`, identical exceptions grouped with count and stack trace [read]
+- `ddev_laravel_failed_jobs` - Failed queue jobs [read]
+- `ddev_laravel_horizon` - Horizon and supervisor status; only with `laravel/horizon` installed [read]
+- `ddev_laravel_telescope` - Newest Telescope entries, optionally by type; only with `laravel/telescope` installed [read]
+- `ddev_laravel_artisan` - Any artisan command, full command name required [write; `migrate:fresh/rollback/refresh/reset`, `db:wipe`, `queue:flush/clear` and `schema:dump --prune` need destructive, `--pretend` runs stay write]
+- `ddev_laravel_migrate` - `migrate` [write]; `rollback`, `fresh`, `refresh`, `reset` [destructive]
+- `ddev_laravel_cache_clear` - `optimize:clear` [write]
+- `ddev_laravel_queue_retry` - Retry failed jobs by ID or all [write]
+- `ddev_laravel_test` - `artisan test` with filter or test suite [write]
+- `ddev_laravel_pint` - Format code with Pint, or only check it (`test`) [write]
+- `ddev_laravel_tinker` - Run PHP code in the booted app and get the value of the last expression, with a time limit (default 30 s) [write]
+
 **🔒 Security Features:** 
 - **No host shell**: `ddev` is started with an argument array (no shell on the host), and database clients run via `ddev exec --raw`, so tool arguments are never interpreted as shell code. Project and database names are validated.
 - **Access levels**: read (default), write (`--allow-write`) and destructive (`--allow-destructive`). Tools above the active level are not offered.
 - **Database-enforced read-only**: in read mode every query runs in a read-only database session, so writes the query filter misses are still rejected by the database.
-- **Safety snapshots**: `ddev_snapshot_restore` and `ddev_import_db` create a database snapshot first (`mcp-before-<action>-<time>`) unless `skip_snapshot` is set; if that snapshot fails, nothing is changed.
+- **Safety snapshots**: `ddev_snapshot_restore`, `ddev_import_db` and destructive Laravel commands (`migrate:fresh`, `db:wipe`, …) create a database snapshot first (`mcp-before-<action>-<time>`) unless `skip_snapshot` is set; if that snapshot fails, nothing is changed.
 - **DDEV hooks**: calls that only read run with `--skip-hooks`, so hooks from `.ddev/config.yaml` (including `exec-host` hooks on your machine) do not run for them. Calls that change something run the hooks like a manual `ddev` call.
 - **Tool annotations**: every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` for the active level.
 - **Catastrophic Operation Blocking**: DROP DATABASE, SHUTDOWN, file operations always blocked
@@ -88,7 +115,29 @@ The server runs at one of three access levels. Each level includes the ones befo
 | `destructive` | `--allow-destructive` | Additionally `DROP TABLE`, `TRUNCATE`, restoring snapshots and importing databases     |
 
 Tools that need a higher level than the active one do not appear in `tools/list` and cannot be called.
-Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_command`) check every call.
+Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_command`, `ddev_laravel_artisan`,
+`ddev_laravel_migrate`) check every call.
+
+**Laravel tools:**
+
+- The Laravel read tools that use artisan (`about`, `routes`, `migrations_status`, `models` with a model name,
+  `schedule`, `config`, `failed_jobs`, `horizon`, `telescope`) boot the app, so its service providers run, also in
+  read mode. `ddev_laravel_log` and `ddev_laravel_models` without a model name only read files.
+- `ddev_laravel_tinker`, `ddev_laravel_artisan` and the other Laravel write tools need `--allow-write`.
+- Commands that wipe or reset data need `--allow-destructive` and create a safety snapshot first. The snapshot
+  covers DDEV's database only: if the app uses another database driver (e.g. SQLite), the command stops unless
+  `skip_snapshot` is set.
+- `ddev_laravel_artisan` only runs exact command names (artisan would otherwise accept abbreviations like
+  `db:wi`) and refuses `tinker` and commands that never end (`serve`, `queue:work`, …).
+- `ddev_laravel_config`, `ddev_laravel_failed_jobs`, `ddev_laravel_telescope` and `ddev_laravel_log` mask
+  recognisable secrets (values under keys like `password`, `token`, `key`, `secret`; URL credentials, bearer tokens,
+  `token=…` pairs, Slack webhooks) at every level. This is best effort: free text such as SQL or mail bodies may
+  still contain sensitive data.
+- `ddev_laravel_tinker` and `ddev_laravel_test` run any code at write level. That code can also drop tables or
+  reset the database (for example tests with `RefreshDatabase`); no safety snapshot is taken for it.
+- The Laravel tool list follows the workspace project. Clients that ignore `tools/list_changed` keep the list from
+  their first request. If the workspace project is not a Laravel app, the Laravel tools are not offered, also not
+  for other projects by `project_name`.
 
 The lowest level of every tool is listed under [Tools](#tools).
 
@@ -442,6 +491,18 @@ The MCP server supports different project targeting modes depending on your conf
 ```
 **Project parameters are visible and required for targeting specific projects.**
 
+### Laravel
+
+```json5
+// Routes of the API
+{ "name": "ddev_laravel_routes", "arguments": { "path": "api", "method": "POST" } }
+```
+
+```json5
+// Needs --allow-write; returns "=> 42"
+{ "name": "ddev_laravel_tinker", "arguments": { "code": "User::where('active', true)->count()" } }
+```
+
 ### Project Resolution (Multi-Project Mode Only)
 
 When no single project restriction is configured, the server resolves projects in this order:
@@ -513,6 +574,10 @@ npm run typecheck         # TypeScript type check without emitting
 shellcheck -x install/*.sh tests/install/*.sh   # lint the install scripts (also run in CI)
 bash tests/install/smoke.sh  # install + update in a throwaway HOME (Linux, committed state only)
 ```
+
+The integration tests create three temporary DDEV projects (MySQL 8.0, PostgreSQL 17 and a Laravel app with
+MariaDB and Telescope) and delete them afterwards. The Laravel app is created with `composer create-project`, so
+the run needs network access and takes a few minutes longer.
 
 ## License
 

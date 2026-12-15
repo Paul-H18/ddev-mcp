@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { AccessLevel } from "./access-policy.js";
 import type { ProjectTarget } from "./ddev-command.js";
+import type { LaravelInfo } from "./laravel-service.js";
 
 export interface ServerConfig {
   defaultProjectName?: string;
@@ -16,6 +17,15 @@ export interface ToolContext {
   accessLevel: AccessLevel;
   /** The resolved project; use this instead of the raw `project_name` argument. */
   project: ProjectTarget;
+  /** Set for tools that require Laravel: the checked target project. */
+  laravel?: LaravelInfo;
+}
+
+/** Framework a tool needs; the tool is only offered in matching projects. */
+export interface ToolRequirement {
+  framework: "laravel";
+  /** Composer package that must also be installed, e.g. laravel/horizon. */
+  package?: string;
 }
 
 export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
@@ -26,6 +36,8 @@ export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
   access: AccessLevel;
   /** MCP annotations, which may depend on the active access level. */
   annotations(level: AccessLevel): ToolAnnotations;
+  /** Only offered (and callable) in projects that meet this requirement. */
+  requires?: ToolRequirement;
   // Method syntax on purpose: lets specific tools be stored as ToolDefinition<ZodRawShape>.
   handler(args: z.infer<z.ZodObject<Shape>>, context: ToolContext): Promise<CallToolResult>;
 }
@@ -35,6 +47,9 @@ export const projectNameField = z
   .string()
   .optional()
   .describe("Name of the DDEV project (defaults to the project of the client's workspace or the server's directory)");
+
+/** Requirement of the Laravel tools. */
+export const LARAVEL: ToolRequirement = { framework: "laravel" };
 
 export function defineTool<Shape extends z.ZodRawShape>(def: ToolDefinition<Shape>): ToolDefinition<Shape> {
   return def;
@@ -67,6 +82,12 @@ export const ADDITIVE: ToolAnnotations = {
 /** For tools that only read in read mode and may modify above it. */
 export function readOnlyInReadMode(level: AccessLevel): ToolAnnotations {
   return level === "read" ? READ_ONLY : MODIFYING;
+}
+
+/** The Laravel details the server checked before calling a Laravel tool. */
+export function laravelOf(context: ToolContext): LaravelInfo {
+  if (!context.laravel) throw new Error("Internal error: Laravel tool called without a checked Laravel project");
+  return context.laravel;
 }
 
 export function textResult(text: string): CallToolResult {

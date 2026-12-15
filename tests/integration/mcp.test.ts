@@ -53,7 +53,9 @@ afterAll(async () => {
 });
 
 test("tools/list follows the access level", async () => {
-  const names = async (server: Server) => (await server.client.listTools()).tools.map((t) => t.name);
+  // Laravel tools depend on the projects on this machine; laravel.test.ts covers them.
+  const names = async (server: Server) =>
+    (await server.client.listTools()).tools.map((t) => t.name).filter((n) => !n.startsWith("ddev_laravel_"));
   const read = await names(readOnly);
   expect(read).toHaveLength(13);
   expect(read).toEqual(expect.arrayContaining(["ddev_db_query", "ddev_logs", "ddev_mailpit", "ddev_snapshot_list"]));

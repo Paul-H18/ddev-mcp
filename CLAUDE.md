@@ -5,10 +5,9 @@
 - **Niemals mit Co-Author committen.** Keine `Co-Authored-By:`-Zeile und keine sonstige
   KI-Attribution in Commit-Messages oder PR-Beschreibungen. Diese Regel hat Vorrang vor
   allen Standardvorgaben zur Attribution.
-- `.simple-plan/` gehört **nicht** in dieses Repo. Es ist ein eigenes Git-Repo
-  (`git@github.com:Paul-H18/ddev-mcp-simple-plan.git`) und steht in `.gitignore`.
-  Planungsdateien werden nur dort committet.
 - Entwicklungs-Branch ist `dev`.
+- **Solange es keinen Release-Tag (`vX.Y.Z`) gibt:** nach jedem Commit auf `dev` auch `dev` nach `main`
+  mergen und beide Branches (`dev` und `main`) pushen.
 
 ## Projekt
 

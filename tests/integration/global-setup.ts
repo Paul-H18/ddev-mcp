@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -47,6 +47,45 @@ const PROJECTS = [
   },
 ];
 
+const LARAVEL_PROJECT = "ddev-mcp-it-laravel";
+
+/** DDEV's database for the Laravel app (create-project leaves it on SQLite). */
+const LARAVEL_DB = {
+  DB_CONNECTION: "mariadb",
+  DB_HOST: "db",
+  DB_PORT: "3306",
+  DB_DATABASE: "db",
+  DB_USERNAME: "db",
+  DB_PASSWORD: "db",
+};
+
+/**
+ * A fresh Laravel app with Telescope, migrated and seeded (one user), with
+ * two identical exceptions in its log. Needs network for Composer.
+ */
+function setupLaravel(path: string): void {
+  mkdirSync(path);
+  deleteProject(LARAVEL_PROJECT);
+  ddev(["config", "--project-type=laravel", "--docroot=public", `--project-name=${LARAVEL_PROJECT}`], path);
+  console.log(`\n⏳ starting ${LARAVEL_PROJECT} (composer create-project) …`);
+  ddev(["start", "-y"], path);
+  ddev(["composer", "create-project", "laravel/laravel", "--no-interaction"], path, 900_000);
+
+  const envFile = join(path, ".env");
+  const env = readFileSync(envFile, "utf8")
+    .split("\n")
+    .filter((line) => !/^#?\s*DB_(CONNECTION|HOST|PORT|DATABASE|USERNAME|PASSWORD)=/.test(line));
+  env.push(...Object.entries(LARAVEL_DB).map(([key, value]) => `${key}=${value}`), "");
+  writeFileSync(envFile, env.join("\n"));
+
+  const artisan = (...args: string[]) => ddev(["exec", "--raw", "--", "php", "artisan", "--no-interaction", ...args], path, 300_000);
+  ddev(["composer", "require", "--dev", "laravel/telescope", "--no-interaction"], path, 900_000);
+  artisan("telescope:install");
+  artisan("migrate:fresh", "--seed", "--force");
+  artisan("tinker", "--execute=report(new RuntimeException('it-boom')); report(new RuntimeException('it-boom'));");
+  ddev(["exec", "--raw", "--", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"], path, 60_000);
+}
+
 function ddev(args: string[], cwd?: string, timeout = 300_000): string {
   return execFileSync("ddev", args, { cwd, encoding: "utf8", stdio: "pipe", timeout });
 }
@@ -59,7 +98,7 @@ function deleteProject(name: string): void {
   }
 }
 
-/** Create and start one MySQL and one Postgres project in a temp dir. */
+/** Create and start a MySQL, a Postgres and a Laravel project in a temp dir. */
 export default async function globalSetup(): Promise<void> {
   ddev(["version"], undefined, 30_000);
 
@@ -88,11 +127,22 @@ export default async function globalSetup(): Promise<void> {
       join(mysqlPath, ".ddev", "config.hooks.yaml"),
       `hooks:\n  post-exec:\n    - exec-host: touch ${JSON.stringify(join(baseDir, HOOK_MARKER))}\n`
     );
+
+    setupLaravel(join(baseDir, "laravel"));
   } catch (error) {
     for (const p of PROJECTS) deleteProject(p.name);
+    deleteProject(LARAVEL_PROJECT);
     rmSync(baseDir, { recursive: true, force: true });
     throw error;
   }
 
-  writeFileSync(STATE_FILE, JSON.stringify({ baseDir, projects, hookMarker: join(baseDir, HOOK_MARKER) }));
+  writeFileSync(
+    STATE_FILE,
+    JSON.stringify({
+      baseDir,
+      projects,
+      hookMarker: join(baseDir, HOOK_MARKER),
+      laravel: { name: LARAVEL_PROJECT, path: join(baseDir, "laravel") },
+    })
+  );
 }

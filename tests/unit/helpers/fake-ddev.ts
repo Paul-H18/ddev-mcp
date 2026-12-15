@@ -53,6 +53,14 @@ export function installFakeDdev(): FakeDdev {
       delete process.env.FAKE_DDEV_SNAPSHOT_FAIL;
       delete process.env.FAKE_DDEV_SNAPSHOTS_NO_DATES;
       delete process.env.FAKE_DDEV_MAILPIT_EMPTY;
+      delete process.env.FAKE_DDEV_DB_DRIVER;
+      delete process.env.FAKE_DDEV_NO_ROUTES;
+      delete process.env.FAKE_DDEV_PHP_RESULT;
+      delete process.env.FAKE_DDEV_PHP_TIMEOUT;
+      delete process.env.FAKE_DDEV_DB_HOST;
+      delete process.env.FAKE_DDEV_HORIZON_INACTIVE;
+      delete process.env.FAKE_DDEV_TESTS_FAIL;
+      delete process.env.FAKE_DDEV_DOWN;
     },
     cleanup() {
       process.env.PATH = originalPath;

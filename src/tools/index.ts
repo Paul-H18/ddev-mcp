@@ -9,6 +9,23 @@ import ddev_exec_command from "./ddev_exec_command.js";
 import ddev_exec_service from "./ddev_exec_service.js";
 import ddev_export_db from "./ddev_export_db.js";
 import ddev_import_db from "./ddev_import_db.js";
+import ddev_laravel_about from "./ddev_laravel_about.js";
+import ddev_laravel_artisan from "./ddev_laravel_artisan.js";
+import ddev_laravel_cache_clear from "./ddev_laravel_cache_clear.js";
+import ddev_laravel_config from "./ddev_laravel_config.js";
+import ddev_laravel_failed_jobs from "./ddev_laravel_failed_jobs.js";
+import ddev_laravel_horizon from "./ddev_laravel_horizon.js";
+import ddev_laravel_log from "./ddev_laravel_log.js";
+import ddev_laravel_migrate from "./ddev_laravel_migrate.js";
+import ddev_laravel_migrations_status from "./ddev_laravel_migrations_status.js";
+import ddev_laravel_models from "./ddev_laravel_models.js";
+import ddev_laravel_pint from "./ddev_laravel_pint.js";
+import ddev_laravel_queue_retry from "./ddev_laravel_queue_retry.js";
+import ddev_laravel_routes from "./ddev_laravel_routes.js";
+import ddev_laravel_schedule from "./ddev_laravel_schedule.js";
+import ddev_laravel_telescope from "./ddev_laravel_telescope.js";
+import ddev_laravel_test from "./ddev_laravel_test.js";
+import ddev_laravel_tinker from "./ddev_laravel_tinker.js";
 import ddev_list_projects from "./ddev_list_projects.js";
 import ddev_logs from "./ddev_logs.js";
 import ddev_mailpit from "./ddev_mailpit.js";
@@ -32,6 +49,23 @@ export const tools: ToolDefinition[] = [
   ddev_exec_service,
   ddev_export_db,
   ddev_import_db,
+  ddev_laravel_about,
+  ddev_laravel_artisan,
+  ddev_laravel_cache_clear,
+  ddev_laravel_config,
+  ddev_laravel_failed_jobs,
+  ddev_laravel_horizon,
+  ddev_laravel_log,
+  ddev_laravel_migrate,
+  ddev_laravel_migrations_status,
+  ddev_laravel_models,
+  ddev_laravel_pint,
+  ddev_laravel_queue_retry,
+  ddev_laravel_routes,
+  ddev_laravel_schedule,
+  ddev_laravel_telescope,
+  ddev_laravel_test,
+  ddev_laravel_tinker,
   ddev_list_projects,
   ddev_logs,
   ddev_mailpit,

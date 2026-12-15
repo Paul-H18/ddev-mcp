@@ -10,3 +10,9 @@ export interface TestProject {
 }
 
 export const STATE_FILE = join(tmpdir(), "ddev-mcp-integration-state.json");
+
+/** The Laravel test project (MariaDB, Telescope, one seeded user). */
+export interface LaravelProject {
+  name: string;
+  path: string;
+}
