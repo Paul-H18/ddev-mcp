@@ -146,7 +146,84 @@ The MCP server automatically detects the database type from your DDEV configurat
 
 ## Installation & Deployment
 
-This fork has no releases or npm package yet. Build from source:
+This fork has no npm package yet. Install it with the install script (Linux, macOS) or build it from source.
+
+### Install script (Linux, macOS)
+
+Clone the repository anywhere and run the script for your system. Read it first if you like; it does not use
+`sudo` and only writes to your home directory.
+
+```bash
+# Linux
+git clone https://github.com/Paul-H18/ddev-mcp.git && ./ddev-mcp/install/install-linux.sh
+
+# macOS
+git clone https://github.com/Paul-H18/ddev-mcp.git && ./ddev-mcp/install/install-macos.sh
+```
+
+The script:
+
+1. checks the requirements (Node.js 20+, npm, git, ddev) and stops before changing anything if one is missing,
+2. clones the repository again into a fixed directory and builds it there (`npm ci --ignore-scripts`, `npm run build`):
+   - Linux: `${XDG_DATA_HOME:-~/.local/share}/ddev-mcp`
+   - macOS: `~/Library/Application Support/ddev-mcp`
+3. writes the command `~/.local/bin/ddev-mcp` (a small wrapper that starts the server with the absolute path of
+   `node`),
+4. if `~/.local/bin` is not in your `PATH`, asks to add it to `~/.zshrc` or `~/.bashrc` (`~/.bash_profile` on
+   macOS) in a block marked `# >>> ddev-mcp >>>`, after making a backup,
+5. asks whether to register the server in Claude Code (`claude mcp add -s user ddev …`) and with which access
+   level (read, write, destructive; asked per client unless `--access` is given),
+6. if Claude Desktop's config folder exists (macOS: `~/Library/Application Support/Claude`, Linux:
+   `${XDG_CONFIG_HOME:-~/.config}/Claude`), asks whether to add it to `claude_desktop_config.json` (backup first; the entry
+   gets an `env.PATH` with the directories of `node`, `ddev` and `docker`, because Claude Desktop starts servers
+   with a minimal `PATH`).
+
+Existing registrations are never changed. Running the script again is safe: it updates the installation and
+skips what is already there.
+
+**Trust:** the scripts build and run code from the chosen tag, branch or commit of this repository. Dependencies
+are installed without their install scripts (`npm ci --ignore-scripts`), and the resolved commit is printed
+before building. Tags are not signature-checked yet.
+
+**Which version is installed:** the newest `vX.Y.Z` tag; without tags the branch `main`, then `dev`. The choice is
+remembered for updates.
+
+| Option | Meaning |
+|---|---|
+| `--dev` | install branch `dev` |
+| `--ref <ref>` | install a tag, branch or commit |
+| `--auto` | back to the default (newest tag, `main`, `dev`) |
+| `-y`, `--yes` | answer yes to every question: adds the PATH block, registers in Claude Code (Claude Desktop additionally needs `--desktop`) |
+| `--access read\|write\|destructive` | access level for the registration (default `read`) |
+| `--no-register` | do not register in Claude Code or Claude Desktop |
+| `--desktop` | register in Claude Desktop |
+| `--no-path` | never change shell startup files |
+| `-h`, `--help` | show all options |
+
+### Update
+
+```bash
+# Linux (with XDG_DATA_HOME set: "$XDG_DATA_HOME/ddev-mcp/install/update-linux.sh")
+~/.local/share/ddev-mcp/install/update-linux.sh
+
+# macOS
+~/"Library/Application Support/ddev-mcp/install/update-macos.sh"
+```
+
+The update script fetches the newest state of the remembered version (or the one given with `--dev`, `--ref`,
+`--auto`), rebuilds and shows the version before and after. It does not touch registrations or shell startup
+files.
+
+### Uninstall
+
+```bash
+rm -rf ~/.local/share/ddev-mcp            # or "$XDG_DATA_HOME/ddev-mcp"; macOS: rm -rf ~/"Library/Application Support/ddev-mcp"
+rm ~/.local/bin/ddev-mcp
+claude mcp remove -s user ddev            # if registered in Claude Code
+```
+
+Then remove the `# >>> ddev-mcp >>>` block from your shell startup file and, if present, the `ddev` entry from
+`claude_desktop_config.json`.
 
 ### Build from Source
 
@@ -164,6 +241,13 @@ npm install -g .
 ```
 
 ## MCP Client Configuration
+
+The install script can do this for you. To register by hand:
+
+```bash
+# Claude Code, for all projects (add --allow-write or --allow-destructive as needed)
+claude mcp add -s user ddev -- ~/.local/bin/ddev-mcp
+```
 
 ### Basic Configuration
 
@@ -265,10 +349,27 @@ write-enabled for development).
 
 ### Configuration File Locations
 
-Configuration file locations depend on your MCP client. Common examples:
+Configuration file locations depend on your MCP client:
 
-- **Generic MCP Client**: `~/.config/mcp/config.json`
-- **Application-specific**: Check your MCP client documentation for the correct path
+- **Claude Code**: use `claude mcp add` (see above); `-s user` stores it for all projects.
+- **Claude Desktop (macOS)**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- **Claude Desktop (Linux, unofficial builds)**: `${XDG_CONFIG_HOME:-~/.config}/Claude/claude_desktop_config.json`
+- **Other clients**: check your client's documentation.
+
+Claude Desktop starts servers with a minimal `PATH`. Use absolute paths and pass a `PATH` that contains `node`,
+`ddev` and `docker`, for example:
+
+```json
+{
+  "mcpServers": {
+    "ddev": {
+      "command": "/Users/you/.local/bin/ddev-mcp",
+      "args": ["--allow-write"],
+      "env": { "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" }
+    }
+  }
+}
+```
 
 ## Project Context Features
 
@@ -378,7 +479,8 @@ ddev list --json-output
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 20+ and npm
+- git (for the install script)
 - DDEV installed and accessible via PATH
 - DDEV projects configured
 
@@ -407,6 +509,9 @@ npm test                  # Unit tests (fast, no DDEV needed; also run in CI)
 npm run test:watch        # Unit tests in watch mode
 npm run test:integration  # Integration tests against real DDEV projects (slow, run locally)
 npm run typecheck         # TypeScript type check without emitting
+
+shellcheck -x install/*.sh tests/install/*.sh   # lint the install scripts (also run in CI)
+bash tests/install/smoke.sh  # install + update in a throwaway HOME (Linux, committed state only)
 ```
 
 ## License
