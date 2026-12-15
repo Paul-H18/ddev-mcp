@@ -1,4 +1,5 @@
-import { execSync, ExecSyncOptions } from "child_process";
+import { execFile } from "node:child_process";
+import { assertProjectName } from "./validation.js";
 
 export class DdevCommandError extends Error {
   constructor(message: string) {
@@ -7,77 +8,131 @@ export class DdevCommandError extends Error {
   }
 }
 
-export function execDDEVCommand(
-  command: string,
-  projectName?: string,
-  options: Partial<ExecSyncOptions> = {}
-): string {
-  try {
-    // Commands that support project name as argument
-    const commandsWithProjectArg = ['describe', 'list', 'start', 'stop', 'restart', 'delete'];
-    const commandBase = command.split(' ')[0];
-    
-    let fullCommand: string;
-    let execOptions: ExecSyncOptions;
-    
-    if (projectName && commandsWithProjectArg.includes(commandBase)) {
-      // Use project name as argument for supported commands
-      fullCommand = `ddev ${command} ${projectName}`;
-      execOptions = {
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
-        ...options,
-      };
-    } else if (projectName && commandBase === 'exec') {
-      // For exec commands, we need to get the project path and run from there
-      const projectInfo = getProjectPath(projectName);
-      if (!projectInfo) {
-        throw new Error(`Project ${projectName} not found or not accessible`);
-      }
-      
-      fullCommand = `ddev ${command}`;
-      execOptions = {
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
-        cwd: projectInfo,
-        ...options,
-      };
-    } else {
-      // Default behavior for commands without project specification
-      fullCommand = `ddev ${command}`;
-      execOptions = {
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
-        ...options,
-      };
-    }
-
-    return execSync(fullCommand, execOptions).toString();
-  } catch (error: unknown) {
-    const err = error as { stderr?: Buffer | string; stdout?: Buffer | string; message?: string };
-    const errorMessage =
-      err.stderr?.toString() ||
-      err.stdout?.toString() ||
-      err.message?.toString() ||
-      String(error);
-    throw new DdevCommandError(
-      `DDEV command failed: ${errorMessage}`
-    );
-  }
+export interface RunOptions {
+  cwd?: string;
+  timeoutMs?: number;
+  /**
+   * Skip DDEV hooks from .ddev/config.yaml (`--skip-hooks`). Set for calls
+   * that only read: hooks may run commands, even on the host (exec-host).
+   */
+  skipHooks?: boolean;
 }
 
-function getProjectPath(projectName: string): string | null {
-  try {
-    // Get project info using describe command
-    const output = execSync(`ddev describe --json-output ${projectName}`, {
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).toString();
-    
-    const data = JSON.parse(output);
-    const rawData = data.raw || data;
-    return rawData.approot || rawData.shortroot || null;
-  } catch (_error) {
-    return null;
+export interface RunResult {
+  stdout: string;
+  stderr: string;
+}
+
+const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_BUFFER = 20 * 1024 * 1024;
+// eslint-disable-next-line no-control-regex
+const ANSI_ESCAPES = /\u001b\[[0-9;]*m/g;
+
+function clean(text: string | undefined): string {
+  return (text ?? "").replace(ANSI_ESCAPES, "").trim();
+}
+
+/**
+ * Run the ddev CLI with an argument array. Never uses a shell on the host:
+ * every element of `args` reaches ddev as exactly one argument.
+ */
+export async function runDdev(args: string[], options: RunOptions = {}): Promise<string> {
+  return (await runDdevFull(args, options)).stdout;
+}
+
+/** Like runDdev, but also returns stderr (e.g. for `ddev logs`, which uses both). */
+export function runDdevFull(args: string[], options: RunOptions = {}): Promise<RunResult> {
+  const argv = options.skipHooks ? ["--skip-hooks", ...args] : args;
+  return new Promise((resolve, reject) => {
+    execFile(
+      "ddev",
+      argv,
+      {
+        cwd: options.cwd,
+        // Explicit env so PATH changes made at runtime (e.g. in tests) apply.
+        env: process.env,
+        encoding: "utf8",
+        maxBuffer: MAX_BUFFER,
+        timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        shell: false,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          const detail =
+            clean(stderr) ||
+            clean(stdout) ||
+            (error.killed ? `timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS} ms` : error.message);
+          reject(new DdevCommandError(`ddev ${args[0] ?? ""} failed: ${detail}`));
+          return;
+        }
+        resolve({ stdout, stderr });
+      }
+    );
+  });
+}
+
+/**
+ * Parse `ddev ... -j` output and return its `raw` payload. With -j, ddev also
+ * prints its log messages as JSON lines, so pick the line that carries `raw`.
+ */
+export function parseDdevJson(output: string): unknown {
+  for (const line of output.trim().split("\n").reverse()) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const data = JSON.parse(trimmed) as { raw?: unknown };
+      if (data.raw !== undefined) return data.raw;
+    } catch {
+      // Not a JSON line; keep looking.
+    }
   }
+  throw new DdevCommandError(`Unexpected ddev output: ${clean(output).slice(0, 200)}`);
+}
+
+/**
+ * Resolve the project root for a project name. Without a name, ddev uses the
+ * current working directory, so `undefined` is returned.
+ */
+export async function resolveProjectRoot(projectName?: string): Promise<string | undefined> {
+  if (!projectName) return undefined;
+  assertProjectName(projectName);
+  let raw: { approot?: string };
+  try {
+    raw = parseDdevJson(await runDdev(["describe", "-j", projectName], { timeoutMs: 30_000, skipHooks: true })) as {
+      approot?: string;
+    };
+  } catch (error) {
+    throw new DdevCommandError(
+      `Project '${projectName}' not found or not accessible: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  if (!raw.approot) {
+    throw new DdevCommandError(`Project '${projectName}' has no app root`);
+  }
+  return raw.approot;
+}
+
+/**
+ * Which project a call targets: a project name (resolved via `ddev describe`)
+ * or a directory inside a project. With neither, ddev uses the server's cwd.
+ */
+export interface ProjectTarget {
+  name?: string;
+  cwd?: string;
+}
+
+/** Working directory for a target: the project root for a name, else `cwd`. */
+export function targetCwd(target: ProjectTarget = {}): Promise<string | undefined> {
+  if (target.name) return resolveProjectRoot(target.name);
+  return Promise.resolve(target.cwd);
+}
+
+/** Run a ddev command inside the targeted project. */
+export async function runInProject(
+  target: ProjectTarget,
+  args: string[],
+  options: Omit<RunOptions, "cwd"> = {}
+): Promise<string> {
+  return runDdev(args, { ...options, cwd: await targetCwd(target) });
 }

@@ -1,4 +1,5 @@
-import { execDDEVCommand } from "./ddev-command.js";
+import { DdevCommandError, parseDdevJson, runDdev, type ProjectTarget } from "./ddev-command.js";
+import { assertProjectName } from "./validation.js";
 
 export interface DDEVProject {
   name: string;
@@ -14,36 +15,56 @@ export interface DDEVProject {
   [key: string]: unknown;
 }
 
-export function getProjectStatus(projectName?: string): DDEVProject | null {
-  try {
-    const output = execDDEVCommand("describe --json-output", projectName);
-    const data = JSON.parse(output);
-    const rawData = data.raw || data;
+type RawProject = Record<string, unknown> & {
+  name?: string;
+  status?: string;
+  type?: string;
+  primary_url?: string;
+  shortroot?: string;
+  approot?: string;
+  database_type?: string;
+  dbinfo?: { database_type?: string };
+};
 
-    return {
-      name: rawData.name || (projectName ?? "current"),
-      status: rawData.status || "unknown",
-      running: rawData.status === "running",
-      type: rawData.type || "unknown",
-      primary_url: rawData.primary_url || "N/A",
-      shortroot: rawData.shortroot || rawData.approot || "N/A",
-      approot: rawData.approot || "N/A",
-      database: {
-        type: rawData.database_type || rawData.dbinfo?.database_type || "mysql"
-      },
-      ...rawData,
-    };
-  } catch (_error) {
+export async function getProjectStatus(target: ProjectTarget = {}): Promise<DDEVProject | null> {
+  const projectName = target.name;
+  const args = ["describe", "-j"];
+  if (projectName) args.push(assertProjectName(projectName));
+
+  let raw: RawProject;
+  try {
+    // With a name, ddev ignores the cwd; without one, the cwd selects the project.
+    const cwd = projectName ? undefined : target.cwd;
+    raw = parseDdevJson(await runDdev(args, { cwd, timeoutMs: 30_000, skipHooks: true })) as RawProject;
+  } catch {
     return null;
   }
+
+  return {
+    ...raw,
+    name: raw.name || (projectName ?? "current"),
+    status: raw.status || "unknown",
+    running: raw.status === "running",
+    type: raw.type || "unknown",
+    primary_url: raw.primary_url || "N/A",
+    shortroot: raw.shortroot || raw.approot || "N/A",
+    approot: raw.approot || "N/A",
+    database: {
+      type: raw.database_type || raw.dbinfo?.database_type || "mysql",
+    },
+  };
 }
 
-export function listProjects(): DDEVProject[] {
-  try {
-    const output = execDDEVCommand("list --json-output");
-    const data = JSON.parse(output);
-    return data.raw || [];
-  } catch (_error) {
-    return [];
+/** Absolute project root of a target, via `ddev describe`. */
+export async function projectRoot(target: ProjectTarget): Promise<string> {
+  const status = await getProjectStatus(target);
+  if (!status || !status.approot || status.approot === "N/A") {
+    throw new DdevCommandError(`DDEV project not found: ${target.name ?? target.cwd ?? "current"}`);
   }
+  return status.approot;
+}
+
+export async function listProjects(): Promise<DDEVProject[]> {
+  const raw = parseDdevJson(await runDdev(["list", "-j"], { timeoutMs: 30_000, skipHooks: true }));
+  return Array.isArray(raw) ? (raw as DDEVProject[]) : [];
 }

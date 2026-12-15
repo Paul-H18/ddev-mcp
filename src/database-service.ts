@@ -1,153 +1,114 @@
 import { getProjectStatus } from "./project-service.js";
-import { execDDEVCommand } from "./ddev-command.js";
+import { runInProject, type ProjectTarget } from "./ddev-command.js";
+import { assertDatabaseName, assertTableName } from "./validation.js";
+import { allows, assertAccess, type AccessLevel } from "./access-policy.js";
+import { sqlAccess, validateQuerySecurity } from "./sql-security.js";
+
+export { isReadOnlyQuery, validateQuerySecurity } from "./sql-security.js";
 
 export type DatabaseType = "postgres" | "mysql" | "mariadb";
 
-export function getDatabaseType(projectName?: string): DatabaseType {
-  const project = getProjectStatus(projectName);
-  return (project?.database?.type?.toLowerCase() as DatabaseType) || "mysql";
+export async function getDatabaseType(target: ProjectTarget = {}): Promise<DatabaseType> {
+  const project = await getProjectStatus(target);
+  const type = project?.database?.type?.toLowerCase();
+  return type === "postgres" || type === "mariadb" ? type : "mysql";
 }
 
-export function getDbCommands(dbType: DatabaseType) {
-  switch (dbType) {
-    case "postgres":
-      return {
-        client: "psql",
-        commandFlag: "-c",
-        listTables: "\\dt",
-        describeTable: (table: string) => `\\d ${table}`,
-        listDatabases: "\\l",
-      };
-    case "mysql":
-    case "mariadb":
-    default:
-      return {
-        client: "mysql",
-        commandFlag: "-e",
-        listTables: "SHOW TABLES;",
-        describeTable: (table: string) => `DESCRIBE ${table};`,
-        listDatabases: "SHOW DATABASES;",
-      };
+const MODE_LABEL: Record<AccessLevel, string> = {
+  read: "🔒 Read-Only Mode",
+  write: "🔓 Write Mode",
+  destructive: "⚠️ Destructive Mode",
+};
+
+/**
+ * Build the `ddev exec` argv for a query. In read mode the session is
+ * read-only, so the database rejects writes the regex check misses.
+ */
+export function buildQueryArgs(dbType: DatabaseType, query: string, readOnly: boolean, database?: string): string[] {
+  // `--raw` keeps every argument separate inside the container (no bash -c),
+  // and execFile keeps them separate on the host. The query is one argument.
+  const args = ["exec", "--raw", "--"];
+  if (dbType === "postgres") {
+    if (readOnly) args.push("env", "PGOPTIONS=-c default_transaction_read_only=on");
+    args.push("psql", "-v", "ON_ERROR_STOP=1");
+    if (database) args.push("-d", database);
+    args.push("-c", query);
+  } else {
+    args.push("mysql");
+    if (readOnly) args.push("--init-command=SET SESSION TRANSACTION READ ONLY");
+    if (database) args.push("-D", database);
+    args.push("-e", query);
   }
+  return args;
 }
 
-export function isReadOnlyQuery(query: string): boolean {
-  const normalizedQuery = query
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--.*$/gm, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toUpperCase();
-
-  if (!normalizedQuery) {
-    return true;
-  }
-
-  // Check for multiple statements (SQL injection attempts)
-  // Split on semicolon and check if we have multiple meaningful statements
-  const statements = normalizedQuery.split(';').map(s => s.trim()).filter(s => s.length > 0);
-  if (statements.length > 1) {
-    // Multiple statements detected - this is likely SQL injection
-    return false;
-  }
-
-  const safeReadOnlyPatterns = [
-    /^SELECT\b/,
-    /^SHOW\s+(TABLES|DATABASES|SCHEMAS|COLUMNS|INDEX|INDEXES|INDICES|STATUS|VARIABLES|PROCESSLIST|ENGINES|CHARSET|COLLATION|CREATE\s+TABLE|CREATE\s+DATABASE|CREATE\s+VIEW|TABLE\s+STATUS|FULL\s+TABLES|GRANTS|PRIVILEGES)\b/,
-    /^DESCRIBE\b/,
-    /^DESC\b/,
-    /^EXPLAIN\b/,
-    /^EXPLAIN\s+(ANALYZE|VERBOSE|FORMAT)\b/,
-    /^\\DT$/,
-    /^\\D\s+\w+$/,
-    /^\\L$/,
-    /^\\DN$/,
-    /^\\DF$/,
-    /^\\DV$/,
-    /^\\DI$/,
-    /^\\DU$/,
-    /^\\DP$/,
-    /^\\Z$/,
-    /^WITH\b.*\bSELECT\b(?!.*\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE|REPLACE|MERGE|GRANT|REVOKE|SET|RESET|CALL|EXECUTE|EXEC|COPY|VACUUM|ANALYZE|CLUSTER|REINDEX|LOAD|IMPORT|FLUSH|OPTIMIZE|REPAIR|CHECKSUM|BEGIN|START|COMMIT|ROLLBACK|SAVEPOINT|RENAME|COMMENT|HANDLER|LOCK|UNLOCK)\b)/,
-    /^SELECT\s+.*\s+FROM\s+(INFORMATION_SCHEMA|PERFORMANCE_SCHEMA|mysql\.)\w+/,
-    /^SELECT\s+.*\s+FROM\s+(pg_catalog|information_schema)\.\w+/,
-    /^SELECT\s+.*\s+FROM\s+pg_\w+/,
-  ];
-
-  return safeReadOnlyPatterns.some((pattern) => pattern.test(normalizedQuery));
-}
-
-export function validateQuerySecurity(
+export async function dbQuery(
   query: string,
-  allowWriteOperations: boolean
-): { allowed: boolean; reason?: string } {
-  const normalizedQuery = query.trim().toUpperCase();
-  const catastrophicPatterns = [
-    /DROP\s+(DATABASE|SCHEMA|TABLESPACE)\b/,
-    /SHUTDOWN\b/,
-    /KILL\b/,
-    /LOAD_FILE\b/,
-    /INTO\s+(OUTFILE|DUMPFILE)\b/,
-    /\/\*!.*?\*\//,
-    /\\!\s*/,
-    /COPY\s+.*FROM\s+PROGRAM\b/,
-    /SELECT\s+.*INTO\s+(OUTFILE|DUMPFILE)\b/,
-    /LOAD\s+DATA\s+LOCAL\s+INFILE\b/,
-    /GRANT\s+(ALL\s+PRIVILEGES|CREATE|DROP|ALTER|DELETE|INSERT|UPDATE|SELECT|SUPER|RELOAD|LOCK\s+TABLES|REPLICATION|BINLOG|PROCESS|FILE|REFERENCES|INDEX|CREATE\s+USER|SHUTDOWN|CREATE\s+TEMPORARY\s+TABLES|EXECUTE|REPLICATION\s+SLAVE|REPLICATION\s+CLIENT|CREATE\s+VIEW|SHOW\s+VIEW|CREATE\s+ROUTINE|ALTER\s+ROUTINE|EVENT|TRIGGER)/,
-    /CREATE\s+USER\b/,
-    /SET\s+(GLOBAL|SESSION|@@)/,
-    /^\s*UNION\s+SELECT\b/,
-    /SELECT\s+@@DATADIR/,
-    /SELECT\s+@@BASEDIR/,
-    /SELECT\s+@@TMPDIR/,
-    /SELECT\s+@@SECURE_FILE_PRIV/,
-    /SELECT\s+@@PLUGIN_DIR/,
-    /SHOW\s+GRANTS\b/,
-  ];
-
-  if (catastrophicPatterns.some((pattern) => pattern.test(normalizedQuery))) {
-    return {
-      allowed: false,
-      reason:
-        "This operation is permanently blocked as it could be catastrophic to the system or expose sensitive data.",
-    };
+  accessLevel: AccessLevel,
+  target: ProjectTarget = {},
+  database?: string
+): Promise<string> {
+  // Order matters for the error message: permanently blocked patterns first,
+  // then DROP TABLE / TRUNCATE, then the read-only check.
+  const blocked = validateQuerySecurity(query, true);
+  if (!blocked.allowed) {
+    throw new Error(`Query not allowed: ${blocked.reason}`);
   }
-
-  if (!allowWriteOperations && !isReadOnlyQuery(query)) {
-    return {
-      allowed: false,
-      reason:
-        "Query not in whitelist of safe read-only operations. Only SELECT, SHOW, DESCRIBE, EXPLAIN, and database introspection commands are allowed. Use --allow-write to enable write operations.",
-    };
+  if (sqlAccess(query) === "destructive") {
+    assertAccess(accessLevel, "destructive", "DROP TABLE / TRUNCATE");
   }
-
-  return { allowed: true };
-}
-
-export function dbQuery(
-  query: string,
-  allowWriteOperations = false,
-  database?: string,
-  projectName?: string
-): string {
-  const security = validateQuerySecurity(query, allowWriteOperations);
+  const security = validateQuerySecurity(query, allows(accessLevel, "write"));
   if (!security.allowed) {
     throw new Error(`Query not allowed: ${security.reason}`);
   }
+  if (database) assertDatabaseName(database);
 
-  const dbType = getDatabaseType(projectName);
-  const dbCommands = getDbCommands(dbType);
+  const dbType = await getDatabaseType(target);
+  const args = buildQueryArgs(dbType, query, accessLevel === "read", database);
+  // Hooks run for writes (like a manual call) but not for reads.
+  const output = await runInProject(target, args, { timeoutMs: 60_000, skipHooks: sqlAccess(query) === "read" });
+  return `Query executed successfully (${dbType}) [${MODE_LABEL[accessLevel]}]:\n\n${output}`;
+}
 
-  // Use ddev exec instead of direct mysql/psql commands
-  let command = `exec ${dbCommands.client}`;
-  if (database) {
-    command += dbType === "postgres" ? ` -d ${database}` : ` -D ${database}`;
-  }
-  command += ` ${dbCommands.commandFlag} "${query.replace(/"/g, '\\"')}"`;
+/**
+ * Run a fixed introspection statement. Always in a read-only session and
+ * without hooks, whatever the server's access level.
+ */
+async function introspect(
+  target: ProjectTarget,
+  build: (dbType: DatabaseType) => string,
+  database?: string
+): Promise<{ dbType: DatabaseType; output: string }> {
+  if (database) assertDatabaseName(database);
+  const dbType = await getDatabaseType(target);
+  const args = buildQueryArgs(dbType, build(dbType), true, database);
+  const output = await runInProject(target, args, { timeoutMs: 60_000, skipHooks: true });
+  return { dbType, output };
+}
 
-  const output = execDDEVCommand(command, projectName);
-  const securityMode = allowWriteOperations
-    ? "🔓 Write Mode"
-    : "🔒 Read-Only Mode";
-  return `Query executed successfully (${dbType}) [${securityMode}]:\n\n${output}`;
+/** Quote a validated (schema.)table name as an identifier. */
+function quoteTable(dbType: DatabaseType, table: string): string {
+  const quote = dbType === "postgres" ? '"' : "`";
+  return assertTableName(table)
+    .split(".")
+    .map((part) => `${quote}${part}${quote}`)
+    .join(".");
+}
+
+export function listTables(target: ProjectTarget, database?: string) {
+  return introspect(target, (dbType) => (dbType === "postgres" ? "\\dt" : "SHOW TABLES"), database);
+}
+
+export function describeTable(target: ProjectTarget, table: string, database?: string) {
+  // Validate before any ddev call.
+  assertTableName(table);
+  return introspect(
+    target,
+    (dbType) => (dbType === "postgres" ? `\\d ${quoteTable(dbType, table)}` : `DESCRIBE ${quoteTable(dbType, table)}`),
+    database
+  );
+}
+
+export function listDatabases(target: ProjectTarget) {
+  return introspect(target, (dbType) => (dbType === "postgres" ? "\\l" : "SHOW DATABASES"));
 }

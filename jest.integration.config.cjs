@@ -1,47 +1,28 @@
-// Integration tests: create real DDEV projects (MySQL + Postgres). Run locally:
-//   npm run test:integration
+// Integration tests: build the server, start it over stdio and run it against
+// two temporary DDEV projects (MySQL 8.0 + Postgres 17) that are deleted
+// afterwards. Run locally with `npm run test:integration` (needs Docker + DDEV).
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  testMatch: [
-    '**/tests/**/*.test.ts',
-    '**/tests/**/*.spec.ts'
-  ],
-  testPathIgnorePatterns: ['/node_modules/', '/tests/unit/'],
-  globalSetup: '<rootDir>/tests/global-setup.ts',
-  globalTeardown: '<rootDir>/tests/global-teardown.ts',
-  setupFilesAfterEnv: ['<rootDir>/tests/test-setup.ts'],
-  testTimeout: 30000,
-  moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
+  testMatch: ['<rootDir>/tests/integration/**/*.test.ts'],
+  globalSetup: '<rootDir>/tests/integration/global-setup.ts',
+  globalTeardown: '<rootDir>/tests/integration/global-teardown.ts',
+  testTimeout: 120000,
+  maxWorkers: 1,
+  moduleFileExtensions: ['ts', 'js', 'json'],
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   transform: {
     '^.+\\.ts$': ['ts-jest', {
+      // 151002: hybrid module kind hint; we want full type checking anyway.
+      diagnostics: { ignoreCodes: [151002] },
       tsconfig: {
-        module: 'esnext',
+        module: 'node16',
         target: 'es2022',
-        moduleResolution: 'node',
+        moduleResolution: 'node16',
         lib: ['es2022']
       }
     }]
   },
-  // Run tests sequentially to avoid DDEV Docker container conflicts
-  maxWorkers: 1,
-  // Make tests more visible
-  verbose: true,
-  detectOpenHandles: true,
-  forceExit: true,
-  // Show individual test results
-  reporters: [
-    'default',
-    ['jest-junit', {
-      outputDirectory: 'test-results',
-      outputName: 'junit.xml',
-      classNameTemplate: '{classname}',
-      titleTemplate: '{title}',
-      ancestorSeparator: ' › ',
-      usePathForSuiteName: true
-    }]
-  ]
 };

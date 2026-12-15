@@ -1,31 +1,22 @@
-import { createTool, createToolResponse, handleToolError } from "../mcp-helpers.js";
-import { execDDEVCommand } from "../ddev-command.js";
+import { z } from "zod";
+import { MODIFYING, defineTool, projectNameField, textResult } from "../mcp-helpers.js";
+import { runInProject } from "../ddev-command.js";
 
-export default createTool(
-  "ddev_exec_command",
-  "Execute a command inside the DDEV web service",
-  {
-    type: "object",
-    properties: {
-      command: {
-        type: "string",
-        description: "Command to execute in the web service",
-      },
-      project_name: {
-        type: "string",
-        description: "Name of the DDEV project",
-      },
-    },
-    required: ["command"],
+export default defineTool({
+  name: "ddev_exec_command",
+  description:
+    "Execute a shell command inside the DDEV web container (runs via bash -c in the container; pipes and && work). Needs --allow-write.",
+  inputSchema: {
+    command: z.string().min(1).describe("Command to execute in the web container"),
+    project_name: projectNameField,
   },
-  (args, _serverConfig) => {
-    try {
-      const command = args.command as string;
-      const projectName = args.project_name as string | undefined;
-      const output = execDDEVCommand(`exec "${command}"`, projectName);
-      return createToolResponse(`Command executed successfully:\n\n${output}`);
-    } catch (error) {
-      return handleToolError(error);
-    }
-  }
-);
+  access: "write",
+  // Arbitrary commands: may change anything in the project and reach the network.
+  annotations: () => ({ ...MODIFYING, openWorldHint: true }),
+  async handler({ command }, { project }) {
+    // The command is a single argument: the host never interprets it, only
+    // bash inside the container does.
+    const output = await runInProject(project, ["exec", "--raw", "--", "bash", "-c", command]);
+    return textResult(`Command executed successfully:\n\n${output}`);
+  },
+});

@@ -10,10 +10,12 @@ module.exports = {
   },
   transform: {
     '^.+\\.ts$': ['ts-jest', {
+      // 151002: hybrid module kind hint; we want full type checking anyway.
+      diagnostics: { ignoreCodes: [151002] },
       tsconfig: {
-        module: 'esnext',
+        module: 'node16',
         target: 'es2022',
-        moduleResolution: 'node',
+        moduleResolution: 'node16',
         lib: ['es2022']
       }
     }]

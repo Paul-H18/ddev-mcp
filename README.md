@@ -29,84 +29,103 @@ Features include:
 
 ### Tools
 
-#### Database Operations
-- `ddev_db_backup` - Create database snapshots
-- `ddev_db_describe_table` - Get table structure/schema (PostgreSQL \d or MySQL DESCRIBE)
-- `ddev_db_list_backups` - List available database backups
-- `ddev_db_list_databases` - List all databases (PostgreSQL \l or MySQL SHOW DATABASES)
-- `ddev_db_list_tables` - List all tables in the database (auto-detects database type)
-- `ddev_db_query` - Execute SQL queries with detailed error reporting (supports PostgreSQL, MySQL, MariaDB)
-- `ddev_db_restore` - Restore from database snapshots
+The lowest access level each tool needs is shown in brackets (see [Access levels](#access-levels)).
 
 #### Project Management
-- `ddev_list_projects` - List all DDEV projects with status
-- `ddev_project_status` - Get current status and configuration of a DDEV project
-- `ddev_start_project` - Start a DDEV project
-- `ddev_stop_project` - Stop a DDEV project
-- `ddev_restart_project` - Restart a DDEV project
+- `ddev_list_projects` - List all DDEV projects with status [read]
+- `ddev_project_status` - Get current status and configuration of a DDEV project [read]
+- `ddev_describe_services` - List the project's services with status, image, ports and URLs [read]
+- `ddev_start_project` - Start a DDEV project [write]
+- `ddev_stop_project` - Stop a DDEV project; data is kept [write]
+- `ddev_restart_project` - Restart a DDEV project [write]
 
-#### DDEV Service Operations
-- `ddev_exec_command` - Execute commands in DDEV web service
-- `ddev_exec_service` - Execute commands in specific DDEV services (web, db, redis, etc.)
-- `ddev_ssh` - SSH access and connection information
-- `ddev_logs` - Get service logs
+#### Database
+- `ddev_db_query` - Execute SQL queries (PostgreSQL, MySQL, MariaDB) [read; writes need write, `DROP TABLE`/`TRUNCATE` need destructive]
+- `ddev_db_list_tables` - List all tables (PostgreSQL `\dt`, MySQL `SHOW TABLES`) [read]
+- `ddev_db_describe_table` - Get a table's structure (PostgreSQL `\d`, MySQL `DESCRIBE`) [read]
+- `ddev_db_list_databases` - List all databases [read]
+- `ddev_snapshot_list` - List database snapshots [read]
+- `ddev_snapshot_create` - Create a database snapshot [write]
+- `ddev_snapshot_restore` - Restore a snapshot (by name or the latest) [destructive]
+- `ddev_export_db` - Export the database to `.tarballs/` in the project; never overwrites a file [read]
+- `ddev_import_db` - Import a dump file from the project folder [destructive]
+
+#### Commands and Logs
+- `ddev_logs` - Recent container logs of a service (`web`, `db`, …) with `tail` and optional timestamps [read]
+- `ddev_exec_command` - Execute a command in the web container (`bash -c`) [write]
+- `ddev_exec_service` - Execute a command in another service container such as `db` or `redis` (`sh -c`) [write]
 
 #### Development Tools
-- `ddev_composer_command` - Run Composer commands
-- `ddev_xdebug` - Control Xdebug (on/off/toggle/status)
-- `ddev_share` - Share project via ngrok tunnel
-- `ddev_mailpit` - Access Mailpit for email testing
-
-#### Database Management
-- `ddev_export_db` - Export database dumps
-- `ddev_import_db` - Import database dumps
+- `ddev_composer_command` - Run Composer commands [read for `show`, `outdated`, `why`, …; write otherwise]
+- `ddev_xdebug` - Xdebug `status` [read], `on`/`off`/`toggle` [write]
+- `ddev_mailpit` - Read mails caught by Mailpit: `list`, `latest`, `get` with subject, text and extracted links [read]; `delete_all` [write]
 
 **🔒 Security Features:** 
-- **Whitelist Security Model**: Only explicitly allowed read-only operations are permitted (default deny)
-- **Comprehensive Protection**: Blocks hundreds of potentially dangerous operations by default
-- **Write Protection**: All data modification blocked by default unless `--allow-write` is used
+- **No host shell**: `ddev` is started with an argument array (no shell on the host), and database clients run via `ddev exec --raw`, so tool arguments are never interpreted as shell code. Project and database names are validated.
+- **Access levels**: read (default), write (`--allow-write`) and destructive (`--allow-destructive`). Tools above the active level are not offered.
+- **Database-enforced read-only**: in read mode every query runs in a read-only database session, so writes the query filter misses are still rejected by the database.
+- **Safety snapshots**: `ddev_snapshot_restore` and `ddev_import_db` create a database snapshot first (`mcp-before-<action>-<time>`) unless `skip_snapshot` is set; if that snapshot fails, nothing is changed.
+- **DDEV hooks**: calls that only read run with `--skip-hooks`, so hooks from `.ddev/config.yaml` (including `exec-host` hooks on your machine) do not run for them. Calls that change something run the hooks like a manual `ddev` call.
+- **Tool annotations**: every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` for the active level.
 - **Catastrophic Operation Blocking**: DROP DATABASE, SHUTDOWN, file operations always blocked
 - **Configuration Protection**: Blocks SET, FLUSH, GRANT, and other config changes
 
 ### Resources
 - `ddev://current` - Current project context and server configuration
 - `ddev://config` - Current project DDEV configuration
+- `ddev://project/{name}/config` - DDEV configuration of a project by name (in single project mode only that project)
 
 ## Security Features
 
-**🔒 Whitelist Security Model (Default Deny)**
-The MCP server uses a comprehensive whitelist approach where only explicitly allowed read-only operations are permitted. 
-Any query not matching the whitelist is automatically blocked.
+### Access levels
 
-### ✅ Allowed Operations (Whitelist)
-- `SELECT` - Data queries and joins
-- `SHOW` - Database/table inspection (TABLES, DATABASES, COLUMNS, etc.)
-- `DESCRIBE` / `DESC` - Table structure
-- `EXPLAIN` - Query execution plans
-- `WITH ... SELECT` - Common Table Expressions (read-only)
+The server runs at one of three access levels. Each level includes the ones before it.
+
+| Level         | Flag                  | Allows                                                                                  |
+|---------------|-----------------------|-----------------------------------------------------------------------------------------|
+| `read`        | (default)             | Status, lists, logs, read-only SQL, read-only Composer commands (`show`, `outdated`, `why`, `audit`, `validate`, …), snapshot list, database export, Xdebug status, reading Mailpit |
+| `write`       | `--allow-write`       | SQL writes (`INSERT`, `UPDATE`, `DELETE`, `ALTER`, …), commands in containers, all Composer commands, start/stop/restart, creating snapshots, switching Xdebug, deleting Mailpit mails |
+| `destructive` | `--allow-destructive` | Additionally `DROP TABLE`, `TRUNCATE`, restoring snapshots and importing databases     |
+
+Tools that need a higher level than the active one do not appear in `tools/list` and cannot be called.
+Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_command`) check every call.
+
+The lowest level of every tool is listed under [Tools](#tools).
+
+### Read-only SQL
+
+In read mode every query runs in a read-only database session (PostgreSQL:
+`default_transaction_read_only=on`, MySQL/MariaDB: `SET SESSION TRANSACTION READ ONLY`). The database rejects any
+write, including writes the query filter cannot see, such as an `UPDATE` inside a CTE or a function with side
+effects called from a `SELECT`.
+
+The query filter stays in place as an additional check with readable error messages. Allowed in read mode:
+
+- `SELECT`, `WITH ... SELECT`, `SHOW`, `DESCRIBE` / `DESC`, `EXPLAIN`
 - PostgreSQL meta-commands (`\dt`, `\d`, `\l`, etc.)
 - System catalog queries (`INFORMATION_SCHEMA`, `pg_catalog`)
 
-### 🚫 Always Blocked (Even with --allow-write)
+### 🚫 Always Blocked (at every level)
 - `DROP DATABASE` / `DROP SCHEMA` - Catastrophic deletions
 - `SHUTDOWN`, `KILL` - System control
 - File system access (`LOAD_FILE`, `INTO OUTFILE`)
 - Shell commands (`\!`, `COPY ... FROM PROGRAM`)
 - Other system-level operations
 
-### Enabling Write Operations
-
-To enable write operations, use the `--allow-write` flag:
+### Enabling write or destructive access
 
 ```bash
-# Enable write operations
+# Enable write access
 ddev-mcp --allow-write
 
-# Enable write operations with single project mode
+# Enable write access with single project mode
 ddev-mcp --allow-write --single-project my-project
+
+# Enable destructive access (includes write access)
+ddev-mcp --allow-destructive --single-project my-project
 ```
 
-**⚠️ Warning**: Only enable write operations when necessary and ensure you trust the LLM application accessing the server.
+**⚠️ Warning**: Only enable write or destructive access when necessary and ensure you trust the LLM application accessing the server.
 
 ## Multi-Database Support
 
@@ -114,15 +133,15 @@ The MCP server automatically detects the database type from your DDEV configurat
 
 ### PostgreSQL Projects
 - Commands: `psql`, `\dt`, `\d table_name`, `\l`
-- Detected from: `database.type: postgres` in `.ddev/config.yaml`
+- Detected from: `ddev describe` (`database.type: postgres` in `.ddev/config.yaml`)
 
 ### MySQL/MariaDB Projects  
 - Commands: `mysql`, `SHOW TABLES`, `DESCRIBE table_name`, `SHOW DATABASES`
-- Detected from: `database.type: mysql` or `database.type: mariadb` in `.ddev/config.yaml`
+- Detected from: `ddev describe` (`database.type: mysql` or `mariadb` in `.ddev/config.yaml`)
 
 ### Automatic Detection
-- Reads `.ddev/config.yaml` to determine database type
-- Falls back to MySQL if no configuration found
+- Uses `ddev describe` to determine the database type
+- Falls back to MySQL if the type cannot be determined
 - Database type is shown in command output for clarity
 
 ## Installation & Deployment
@@ -275,8 +294,8 @@ The `ddev://current` resource provides real-time:
     "description": "DDEV project 'project-id' (running) using postgres database"
   },
   "serverConfig": {
-    "securityMode": "read-only",
-    "allowWriteOperations": false
+    "defaultProjectName": "project-id",
+    "accessLevel": "read"
   }
 }
 ```
@@ -327,9 +346,12 @@ The MCP server supports different project targeting modes depending on your conf
 When no single project restriction is configured, the server resolves projects in this order:
 
 1. **Explicit `project_name`** - Uses the specified DDEV project name
-2. **Current directory** - Fallback if no project name provided
+2. **Client workspace roots** - If the MCP client reports roots (e.g. the folder open in Claude Code) and exactly one
+   of them is inside a DDEV project, that project is used. With several DDEV projects in the roots, pass `project_name`.
+3. **Current directory** - Fallback: the directory the server was started in
 
-**Note:** In single project mode, all commands automatically use the configured project.
+**Note:** In single project mode, all commands automatically use the configured project, and `project_name` is not
+part of the tool schemas.
 
 ## Testing & Debugging
 

@@ -1,42 +1,20 @@
-import { createTool, createToolResponse, handleToolError } from "../mcp-helpers.js";
+import { z } from "zod";
+import { defineTool, projectNameField, readOnlyInReadMode, textResult } from "../mcp-helpers.js";
 import { dbQuery } from "../database-service.js";
 
-export default createTool(
-  "ddev_db_query",
-  "Execute a SQL query on the DDEV database",
-  {
-    type: "object",
-    properties: {
-      query: {
-        type: "string",
-        description: "SQL query to execute",
-      },
-      database: {
-        type: "string",
-        description: "Database name (optional)",
-      },
-      project_name: {
-        type: "string",
-        description: "Name of the DDEV project",
-      },
-    },
-    required: ["query"],
+export default defineTool({
+  name: "ddev_db_query",
+  description:
+    "Execute a SQL query on the DDEV database (MySQL, MariaDB or PostgreSQL). Read-only by default: the query runs in a read-only session. Writes need --allow-write, DROP TABLE and TRUNCATE need --allow-destructive.",
+  inputSchema: {
+    query: z.string().min(1).describe("SQL query to execute"),
+    database: z.string().optional().describe("Database name (optional, defaults to 'db')"),
+    project_name: projectNameField,
   },
-  (args, serverConfig) => {
-    try {
-      const query = args.query as string;
-      const database = args.database as string | undefined;
-      const projectName = args.project_name as string | undefined;
-      const allowWriteOperations = (serverConfig as { allowWriteOperations?: boolean }).allowWriteOperations ?? false;
-      const output = dbQuery(
-        query,
-        allowWriteOperations,
-        database,
-        projectName
-      );
-      return createToolResponse(output);
-    } catch (error) {
-      return handleToolError(error);
-    }
-  }
-);
+  access: "read",
+  annotations: readOnlyInReadMode,
+  async handler({ query, database }, { accessLevel, project }) {
+    const output = await dbQuery(query, accessLevel, project, database);
+    return textResult(output);
+  },
+});

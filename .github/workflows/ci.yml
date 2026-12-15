@@ -39,10 +39,7 @@ jobs:
       - name: CLI starts
         run: node dist/index.js --help
 
-      # Non-blocking until the dependency update in roadmap phase 1
-      # (MCP SDK 0.6.1 -> 1.x, zod, js-yaml). Remove continue-on-error then.
       - name: Audit runtime dependencies
-        continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
 
   integration:

@@ -1,51 +1,79 @@
-import { DdevCommandError } from "./ddev-command.js";
+import { z } from "zod";
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { AccessLevel } from "./access-policy.js";
+import type { ProjectTarget } from "./ddev-command.js";
 
-export function createTool(
-  name: string,
-  description: string,
-  inputSchema: object,
-  handler: (args: Record<string, unknown>, config: Record<string, unknown>) => { content: { type: string; text: string }[] }
-) {
-  return {
-    name,
-    description,
-    inputSchema,
-    handler,
-  };
+export interface ServerConfig {
+  defaultProjectName?: string;
+  allowWriteOperations?: boolean;
+  /** Includes write access. */
+  allowDestructiveOperations?: boolean;
+  allowedCommands?: string[];
 }
 
-export function createToolResponse(text: string) {
-  return {
-    content: [
-      {
-        type: "text",
-        text,
-      },
-    ],
-  };
+/** What a tool handler gets besides its arguments. */
+export interface ToolContext {
+  accessLevel: AccessLevel;
+  /** The resolved project; use this instead of the raw `project_name` argument. */
+  project: ProjectTarget;
 }
 
-export function createErrorResponse(message: string, isError = true) {
-  return {
-    isError,
-    content: [
-      {
-        type: "text",
-        text: message,
-      },
-    ],
-  };
+export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
+  name: string;
+  description: string;
+  inputSchema: Shape;
+  /** Lowest access level at which the tool is offered. */
+  access: AccessLevel;
+  /** MCP annotations, which may depend on the active access level. */
+  annotations(level: AccessLevel): ToolAnnotations;
+  // Method syntax on purpose: lets specific tools be stored as ToolDefinition<ZodRawShape>.
+  handler(args: z.infer<z.ZodObject<Shape>>, context: ToolContext): Promise<CallToolResult>;
 }
 
-export function handleToolError(error: unknown): never {
-  if (error instanceof DdevCommandError) {
-    throw createErrorResponse(
-      `DDEV command failed:\n\n${error.message}`,
-      true
-    );
-  }
-  throw createErrorResponse(
-    `Tool execution failed: ${error instanceof Error ? error.message : String(error)}`,
-    true
-  );
+/** Shared schema field for tools that act on a project. */
+export const projectNameField = z
+  .string()
+  .optional()
+  .describe("Name of the DDEV project (defaults to the project of the client's workspace or the server's directory)");
+
+export function defineTool<Shape extends z.ZodRawShape>(def: ToolDefinition<Shape>): ToolDefinition<Shape> {
+  return def;
+}
+
+/** Only reads local state; repeated calls change nothing. */
+export const READ_ONLY: ToolAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
+/** Can change or delete existing data in the local project. */
+export const MODIFYING: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: false,
+};
+
+/** Adds something new (a file, a snapshot) but changes or deletes nothing. */
+export const ADDITIVE: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+};
+
+/** For tools that only read in read mode and may modify above it. */
+export function readOnlyInReadMode(level: AccessLevel): ToolAnnotations {
+  return level === "read" ? READ_ONLY : MODIFYING;
+}
+
+export function textResult(text: string): CallToolResult {
+  return { content: [{ type: "text", text }] };
+}
+
+export function errorResult(error: unknown): CallToolResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return { isError: true, content: [{ type: "text", text: message }] };
 }

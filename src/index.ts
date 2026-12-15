@@ -4,7 +4,14 @@ import { DDEVMCPServer } from "./ddev-mcp-server.js";
 
 async function main() {
   const argv = await yargs(hideBin(process.argv))
-    .usage('DDEV MCP Server - MCP server for DDEV development environments\n\nDefault Mode: Multi-Project, read-only (only SELECT, SHOW, DESCRIBE, EXPLAIN allowed)\nSecurity: project selection parameters available unless --single-project specified')
+    .usage(
+      "DDEV MCP Server - MCP server for DDEV development environments\n\n" +
+        "Access levels (each includes the ones before it):\n" +
+        "  read         default: status, lists, read-only SQL (runs in a read-only session)\n" +
+        "  write        --allow-write: SQL writes, exec, composer require/update/...\n" +
+        "  destructive  --allow-destructive: additionally DROP TABLE / TRUNCATE\n\n" +
+        "Without project_name the project comes from the client's workspace roots or the server's directory."
+    )
     .option("single-project", {
       alias: "p",
       type: "string",
@@ -13,7 +20,12 @@ async function main() {
     .option("allow-write", {
       alias: "w",
       type: "boolean",
-      description: "Enable write operations (INSERT, UPDATE, DELETE, etc.)",
+      description: "Enable write access (SQL writes, exec, composer require/update, ...)",
+    })
+    .option("allow-destructive", {
+      alias: "D",
+      type: "boolean",
+      description: "Enable destructive access (includes --allow-write; DROP TABLE, TRUNCATE, ...)",
     })
     .option("allowed-commands", {
       alias: "c",
@@ -28,6 +40,7 @@ async function main() {
   const config = {
     defaultProjectName: argv.singleProject,
     allowWriteOperations: argv.allowWrite,
+    allowDestructiveOperations: argv.allowDestructive,
     allowedCommands: argv.allowedCommands?.split(",").map((cmd) => cmd.trim()),
   };
 
