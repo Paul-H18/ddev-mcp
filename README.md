@@ -1,5 +1,20 @@
 # DDEV MCP Server
 
+> **Fork notice:** This is a fork of [AkibaAT/ddev-mcp](https://github.com/AkibaAT/ddev-mcp) (MIT, © AkibaAT),
+> forked at upstream commit `82b5650`. It is maintained independently and is **not affiliated with the
+> upstream author or with the DDEV project**.
+>
+> Why this fork:
+> - **Security:** upstream builds `ddev` calls as shell strings, so tool arguments (SQL queries, commands,
+>   project names) can execute commands on the **host**. This fork switches to shell-free process calls.
+> - **Read *and* write workflows** with explicit, opt-in write access.
+> - **Framework helpers** for Laravel (Artisan, logs, queues) and Node frontends (Next.js, Nuxt, React).
+>
+> **Status:** the tool list below describes the target feature set. Currently implemented are only
+> `ddev_project_status`, `ddev_list_projects`, `ddev_db_query`, `ddev_exec_command` and
+> `ddev_composer_command`. Do not run the current code with untrusted input until the security
+> rework is done.
+
 ## Overview
 
 This project provides a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that enables Large 
@@ -121,36 +136,13 @@ The MCP server automatically detects the database type from your DDEV configurat
 
 ## Installation & Deployment
 
-### Option 1: Download from GitHub Releases (Recommended)
+This fork has no releases or npm package yet. Build from source:
 
-Download the NPM package from the [latest release](https://github.com/AkibaAT/ddev-mcp/releases/latest) and install locally:
-
-```bash
-# Download the .tgz file from releases, then:
-npm install -g ./ddev-mcp-0.8.0.tgz
-
-# Verify installation
-ddev-mcp --help
-```
-
-### Option 2: NPM Installation (Currently Unavailable)
-
-```bash
-# NPM publishing is currently disabled
-# Use Option 1 (GitHub Releases) instead
-npm install -g ddev-mcp  # This will not work currently
-
-# Or install directly from the downloaded package
-tar -xzf ddev-mcp-1.0.0.tgz
-cd package
-npm install -g .
-```
-
-### Option 3: Build from Source
+### Build from Source
 
 ```bash
 # Clone the repository
-git clone https://github.com/AkibaAT/ddev-mcp.git
+git clone https://github.com/Paul-H18/ddev-mcp.git
 cd ddev-mcp
 
 # Install dependencies and build
@@ -160,21 +152,6 @@ npm run build
 # Install globally (optional)
 npm install -g .
 ```
-
-### Option 4: Quick Installation Script
-
-```bash
-# Clone and install
-git clone https://github.com/AkibaAT/ddev-mcp.git
-cd ddev-mcp
-chmod +x install.sh
-./install.sh
-```
-
-This will:
-- ✅ Check system requirements (Node.js 20+, DDEV)
-- 📦 Install the server globally via npm
-- 📋 Provide MCP client configuration
 
 ## MCP Client Configuration
 
@@ -417,3 +394,7 @@ npm run test        # Run tests
 npm run test:watch  # Run tests in watch mode
 npm run test:ci     # Run tests for CI (with coverage)
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). Original work © AkibaAT; changes in this fork © Paul-H18.
