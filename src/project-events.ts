@@ -9,11 +9,10 @@ export interface ProjectEvent {
   url?: string;
 }
 
+// Only ddev's final messages: "Restarting project x..." and the like would yield "project" as the name.
 const NAME_PATTERNS = [
-  /Successfully (?:re)?started ([A-Za-z0-9][A-Za-z0-9-]*)/,
-  /Project ([A-Za-z0-9][A-Za-z0-9-]*) has been stopped/,
-  /Stopping ([A-Za-z0-9][A-Za-z0-9-]*)\b/,
-  /Restarting ([A-Za-z0-9][A-Za-z0-9-]*)\b/,
+  /\b(?:Successfully started|Restarted) ([A-Za-z0-9][A-Za-z0-9-]*)/,
+  /\bProject ([A-Za-z0-9][A-Za-z0-9-]*) has been stopped/,
 ];
 
 // No quotes or brackets in a URL; ddev colours its output, so escape codes are removed first.

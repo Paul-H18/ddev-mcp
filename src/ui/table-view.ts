@@ -34,20 +34,23 @@ export const renderTable: RenderView = (root, result, host) => {
     return;
   }
   const data = uiData(result, host.toolName);
-  const spec = data.ok ? tableSpec(data.kind, data.data) : null;
+  const spec = data.ok && data.data !== undefined ? tableSpec(data.kind, data.data) : null;
   if (!spec) {
     // Error or plain text (e.g. "No snapshots."): show the text as it is.
     root.appendChild(card(host, host.toolName ?? "ddev-mcp", h("div", { className: data.ok ? "empty" : "error" }, resultText(result))));
     return;
   }
 
-  let query = "";
-  const chosen: Record<string, string> = {};
+  const state = host.tableState;
+  for (const [key, value] of Object.entries(state.chosen)) {
+    // A chosen value can be gone after a refresh; keeping it would filter by something no select shows.
+    if (!spec.filters.some((f) => f.key === key && f.options.includes(value))) delete state.chosen[key];
+  }
   const tbody = h("tbody");
   const count = h("span", { className: "count" });
 
   const redraw = () => {
-    const rows = filterRows(spec.rows, query, chosen);
+    const rows = filterRows(spec.rows, state.query, state.chosen);
     clear(tbody);
     if (rows.length === 0) {
       tbody.appendChild(h("tr", {}, h("td", { className: "empty", attrs: { colspan: String(spec.columns.length) } }, t.noRows)));
@@ -61,10 +64,11 @@ export const renderTable: RenderView = (root, result, host) => {
   const search = h("input", {
     attrs: { type: "search", placeholder: t.search, "aria-label": t.search },
     onInput: (event) => {
-      query = (event.target as HTMLInputElement).value;
+      state.query = (event.target as HTMLInputElement).value;
       redraw();
     },
   });
+  search.value = state.query;
   const selects = spec.filters
     .filter((f) => f.options.length > 0)
     .map((f) =>
@@ -73,12 +77,12 @@ export const renderTable: RenderView = (root, result, host) => {
         {
           attrs: { "aria-label": word(t, f.label), "data-filter": f.key },
           onInput: (event) => {
-            chosen[f.key] = (event.target as HTMLSelectElement).value;
+            state.chosen[f.key] = (event.target as HTMLSelectElement).value;
             redraw();
           },
         },
         h("option", { attrs: { value: "" } }, `${word(t, f.label)}: ${t.all}`),
-        ...f.options.map((o) => h("option", { attrs: { value: o } }, o))
+        ...f.options.map((o) => h("option", { attrs: { value: o, selected: state.chosen[f.key] === o ? "" : undefined } }, o))
       )
     );
 

@@ -164,7 +164,8 @@ export function eventSummary(data: UiData, text: string): EventSummary {
   const action = named === "stop" || named === "restart" ? named : "start";
   return {
     action,
-    project: data.name ?? data.project ?? "",
+    // The name the server resolved wins over the one parsed from ddev's output.
+    project: data.project ?? data.name ?? "",
     ok: data.ok,
     time: data.finished_at,
     durationMs: typeof data.duration_ms === "number" ? data.duration_ms : undefined,

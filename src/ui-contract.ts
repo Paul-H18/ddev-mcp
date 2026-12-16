@@ -1,6 +1,6 @@
 // Shared by the server and the views in src/ui; no Node imports here.
 
-/** Key in a result's `_meta` that carries the data for the tool's UI (never shown to the model). */
+/** Key in a result's `_meta` that carries the data for the tool's UI (meant for the card, not for the model). */
 export const UI_DATA_KEY = "ddev-mcp/ui";
 
 /** The MCP Apps views; each is one self-contained HTML file built from src/ui/<view>.ts. */

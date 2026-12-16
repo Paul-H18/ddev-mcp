@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { DDEVMCPServer } from "./ddev-mcp-server.js";
+import { builtUiDir } from "./ui-resources.js";
 
 async function main() {
   const argv = await yargs(hideBin(process.argv))
@@ -45,7 +46,7 @@ async function main() {
     allowDestructiveOperations: argv.allowDestructive,
     allowedCommands: argv.allowedCommands?.split(",").map((cmd) => cmd.trim()),
     // Built next to this file by `npm run build` (MCP Apps views for Claude Desktop).
-    uiDir: fileURLToPath(new URL("./ui/", import.meta.url)),
+    uiDir: builtUiDir(fileURLToPath(new URL("./ui/", import.meta.url))),
   };
 
   const server = new DDEVMCPServer(config);

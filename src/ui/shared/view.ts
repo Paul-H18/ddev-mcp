@@ -2,7 +2,14 @@
 import type { Labels } from "./i18n.js";
 import type { ToolResult } from "./model.js";
 
+/** Search and filters of a table; kept by the host so a redraw (refresh, theme change) does not reset them. */
+export interface TableState {
+  query: string;
+  chosen: Record<string, string>;
+}
+
 export interface ViewHost {
+  tableState: TableState;
   /** Name of the tool whose result is shown, if the host said so. */
   toolName?: string;
   locale?: string;

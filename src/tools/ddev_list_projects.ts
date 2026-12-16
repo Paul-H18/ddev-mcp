@@ -21,7 +21,16 @@ export default defineTool({
       .join("\n");
     return withUiData(textResult(`Found ${projects.length} DDEV projects:\n\n${projectList}`), {
       kind: "projects",
-      data: projects,
+      // Only what the card shows, not everything `ddev list` reports.
+      data: projects.map(({ name, status, status_desc, type, primary_url, shortroot, approot }) => ({
+        name,
+        status,
+        status_desc,
+        type,
+        primary_url,
+        shortroot,
+        approot,
+      })),
     });
   },
 });

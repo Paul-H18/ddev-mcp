@@ -1,11 +1,14 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { installFakeDdev, type FakeDdev } from "./helpers/fake-ddev.js";
 import { connect } from "./helpers/client.js";
 import { makeLaravelApp } from "./helpers/laravel-fixture.js";
 import { tools } from "../../src/tools/index.js";
-import { UI_CALLABLE_TOOLS, UI_DATA_KEY, UI_VIEWS } from "../../src/ui-resources.js";
+import { UI_CALLABLE_TOOLS, UI_DATA_KEY, UI_VIEWS } from "../../src/ui-contract.js";
+import { builtUiDir } from "../../src/ui-resources.js";
+import { projectRows, tableSpec } from "../../src/ui/shared/model.js";
 import { projectEvent } from "../../src/project-events.js";
 
 // Built by `pretest` (npm run build:ui).
@@ -32,6 +35,8 @@ let ui: Mcp;
 beforeAll(async () => {
   fake = installFakeDdev();
   makeLaravelApp(fake.dir);
+  mkdirSync(join(fake.dir, "storage", "logs"), { recursive: true });
+  writeFileSync(join(fake.dir, "storage", "logs", "laravel.log"), "[2026-12-16 10:00:00] local.ERROR: boom\n");
   plain = await connect({ allowWriteOperations: true });
   ui = await connect({ allowWriteOperations: true, uiDir: UI_DIR });
 });
@@ -90,6 +95,11 @@ describe("tools", () => {
     }
   });
 
+  test("the callable tools are exactly those with a status or table view", () => {
+    const refreshable = tools.filter((t) => t.ui === "status" || t.ui === "table").map((t) => t.name);
+    expect([...UI_CALLABLE_TOOLS].sort()).toEqual(refreshable.sort());
+  });
+
   test("views may only call read tools", () => {
     for (const name of UI_CALLABLE_TOOLS) {
       const tool = tools.find((t) => t.name === name);
@@ -131,6 +141,59 @@ describe("results", () => {
     expect(data).toMatchObject({ tool: name, ok: !result.isError });
     expect(typeof data.duration_ms).toBe("number");
     expect(Number.isNaN(Date.parse(data.finished_at as string))).toBe(false);
+  });
+
+  // What the views read from the real server results: kind, shape and the rows made of it.
+  const uiOf = async (name: string, args: Record<string, unknown> = P) =>
+    (await ui.call(name, args)).meta?.[UI_DATA_KEY] as Record<string, unknown>;
+
+  test("ddev_project_status: kind and data", async () => {
+    const data = await uiOf("ddev_project_status");
+    expect(data).toMatchObject({ kind: "project", project: "demo", data: { name: "demo", status: "running" } });
+    expect(projectRows(data.data)).toMatchObject([
+      { name: "demo", status: "running", urls: ["https://demo.ddev.site"], services: [{ name: "web" }, { name: "db" }] },
+    ]);
+  });
+
+  test("ddev_list_projects: only the fields the card shows", async () => {
+    const data = await uiOf("ddev_list_projects", {});
+    expect(data.kind).toBe("projects");
+    const projects = data.data as Record<string, unknown>[];
+    expect(projects.map((p) => p.name)).toEqual(["fake-one", "fake-two"]);
+    const shown = ["name", "status", "status_desc", "type", "primary_url", "shortroot", "approot"];
+    for (const p of projects) expect(Object.keys(p).filter((key) => !shown.includes(key))).toEqual([]);
+    expect(projectRows(projects)[0]).toMatchObject({ location: "~/fake", type: "laravel", urls: ["https://fake-one.ddev.site"] });
+  });
+
+  test.each([
+    ["ddev_describe_services", "services", { name: "web", status: "running", url: "https://demo.ddev.site" }],
+    ["ddev_snapshot_list", "snapshots", { name: "newer", created: "2026-02-01T00:00:00Z" }],
+    ["ddev_laravel_routes", "routes", { method: "GET HEAD", uri: "/", action: "Closure" }],
+    ["ddev_laravel_migrations_status", "migrations", { name: "2026_12_16_000000_create_posts_table", status: "Pending" }],
+    ["ddev_laravel_log", "log", { level: "error", message: "boom", count: "1" }],
+    ["ddev_laravel_failed_jobs", "failed_jobs", { id: "5b9c", queue: "default", job: "App\\Jobs\\X" }],
+  ])("%s: kind %s and a table row from its data", async (name, kind, cells) => {
+    const data = await uiOf(name);
+    expect(data.kind).toBe(kind);
+    const rows = tableSpec(kind, data.data)?.rows.map((r) => r.cells);
+    expect(rows).toContainEqual(expect.objectContaining(cells));
+  });
+
+  test.each(["start", "stop", "restart"])("ddev_%s_project: event with its action", async (action) => {
+    expect(await uiOf(`ddev_${action}_project`)).toMatchObject({ kind: "event", action, project: "demo", ok: true });
+  });
+
+  test("single-project mode: views work, the project is the configured one", async () => {
+    const single = await connect({ defaultProjectName: "demo", uiDir: UI_DIR });
+    try {
+      const result = await single.call("ddev_project_status");
+      expect(result.meta?.[UI_DATA_KEY]).toMatchObject({ kind: "project", project: "demo" });
+      const { tools: listed } = await single.client.listTools();
+      expect(listed.find((t) => t.name === "ddev_project_status")?._meta?.ui).toBeDefined();
+      expect(listed.some((t) => t.name === "ddev_list_projects")).toBe(false);
+    } finally {
+      await single.close();
+    }
   });
 
   test("tools without a view get no UI data", async () => {
@@ -183,7 +246,42 @@ describe("HTML files", () => {
   });
 });
 
+describe("missing HTML", () => {
+  let dir: string;
+  beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "ddev-mcp-ui-"))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("builtUiDir wants every view", () => {
+    expect(builtUiDir(UI_DIR)).toBe(UI_DIR);
+    expect(builtUiDir(join(dir, "nowhere"))).toBeUndefined();
+    // `npm run dev`: src/ui exists but holds only sources.
+    expect(builtUiDir(join(__dirname, "../../src/ui"))).toBeUndefined();
+    copyFileSync(join(UI_DIR, "status.html"), join(dir, "status.html"));
+    expect(builtUiDir(dir)).toBeUndefined();
+  });
+
+  test("a file that disappears fails only its resource", async () => {
+    const mcp = await connect({ uiDir: dir });
+    try {
+      await expect(mcp.client.readResource({ uri: UI_VIEWS.status.uri })).rejects.toThrow();
+      expect((await mcp.call("ddev_project_status", { project_name: "demo" })).isError).toBe(false);
+    } finally {
+      await mcp.close();
+    }
+  });
+});
+
 describe("projectEvent", () => {
+  test("restart: the name comes from the final message, not from \"Restarting project\"", () => {
+    const out = "Restarting project demo...\nRestarted demo\nYour project can be reached at https://demo.ddev.site";
+    expect(projectEvent("restart", out)).toEqual({ kind: "event", action: "restart", name: "demo", url: "https://demo.ddev.site" });
+  });
+
+  test("output without a known message gives no name and no URL", () => {
+    expect(projectEvent("restart", "Restarting project demo...")).toEqual({ kind: "event", action: "restart" });
+    expect(projectEvent("start", "")).toEqual({ kind: "event", action: "start" });
+  });
+
   test("reads name and URL from ddev's coloured output", () => {
     const out = "\u001b[32mSuccessfully started demo\u001b[0m\nYour project can be reached at https://demo.ddev.site and http://127.0.0.1:3200.";
     expect(projectEvent("start", out)).toEqual({ kind: "event", action: "start", name: "demo", url: "https://demo.ddev.site" });

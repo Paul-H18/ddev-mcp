@@ -52,7 +52,7 @@ export const renderStatus: RenderView = (root, result, host) => {
     (a, b) => Number(statusTone(b.status) === "success") - Number(statusTone(a.status) === "success") || a.name.localeCompare(b.name)
   );
   if (rows.length === 0) {
-    root.appendChild(card(host, title, h("div", { className: "empty" }, many ? host.t.noProjects : resultText(result))));
+    root.appendChild(card(host, title, h("div", { className: "empty" }, many && data.data !== undefined ? host.t.noProjects : resultText(result))));
     return;
   }
   const running = rows.filter((p) => statusTone(p.status) === "success").length;

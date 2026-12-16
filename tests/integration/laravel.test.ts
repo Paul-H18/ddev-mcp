@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Client, type CallToolResult } from "@modelcontextprotocol/client";
+import { Client, ProtocolError, type CallToolResult } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { STATE_FILE, type LaravelProject, type TestProject } from "./projects.js";
 
@@ -31,7 +31,14 @@ async function startServer(flags: string[], cwd?: string) {
       return (await client.listTools()).tools.map((t) => t.name);
     },
     async call(name: string, args: Record<string, unknown> = {}) {
-      const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      let result: CallToolResult;
+      try {
+        result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      } catch (error) {
+        // SDK 2: unknown or disabled tools are a protocol error, not an isError result.
+        if (error instanceof ProtocolError) return { isError: true, text: error.message };
+        throw error;
+      }
       const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
       return { isError: result.isError === true, text };
     },

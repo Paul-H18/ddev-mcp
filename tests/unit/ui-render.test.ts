@@ -5,7 +5,7 @@ import { renderStatus } from "../../src/ui/status-view.js";
 import { renderEvent } from "../../src/ui/event-view.js";
 import { renderTable } from "../../src/ui/table-view.js";
 import { labels } from "../../src/ui/shared/i18n.js";
-import { canCall, filterRows, safeUrl, statusTone, tableSpec, uiData, type ToolResult } from "../../src/ui/shared/model.js";
+import { canCall, eventSummary, filterRows, safeUrl, statusTone, tableSpec, uiData, type ToolResult } from "../../src/ui/shared/model.js";
 import type { ViewHost } from "../../src/ui/shared/view.js";
 import { UI_DATA_KEY } from "../../src/ui-contract.js";
 
@@ -15,7 +15,7 @@ const EVIL = `<img src=x onerror="alert(1)"><script>alert(2)</script>`;
 
 function host(extra: Partial<ViewHost> = {}): ViewHost & { opened: string[] } {
   const opened: string[] = [];
-  return { t: labels("en"), opened, openLink: (url) => opened.push(url), ...extra };
+  return { t: labels("en"), tableState: { query: "", chosen: {} }, opened, openLink: (url) => opened.push(url), ...extra };
 }
 
 function result(text: string, data?: Record<string, unknown>, isError = false): ToolResult {
@@ -47,7 +47,9 @@ describe("escaping", () => {
     const list = mountView(renderStatus, result("…", { kind: "projects", data: [{ name: EVIL, status: "stopped" }] }), host());
     expectInert(list);
     const event = mountView(renderEvent, result("…", { kind: "event", action: "start", name: EVIL, project: EVIL }), host());
-    expect(event.querySelector("img, script")).toBeNull();
+    expectInert(event);
+    const failed = mountView(renderEvent, result(EVIL, { kind: "event", action: "start", project: "shop" }, true), host());
+    expectInert(failed);
     const routes = mountView(
       renderTable,
       result("…", { kind: "routes", data: { routes: [{ method: "GET", uri: EVIL, name: EVIL, action: EVIL }] } }),
@@ -60,6 +62,17 @@ describe("escaping", () => {
       host()
     );
     expectInert(log);
+  });
+
+  test.each([
+    ["services", { project: EVIL, services: [{ name: EVIL, status: EVIL, image: EVIL, host_ports: EVIL, url: JS_URL }] }],
+    ["snapshots", { snapshots: [{ name: EVIL, created: EVIL }] }],
+    ["migrations", { ran: 1, pending: 0, migrations: [{ name: EVIL, batch: 1, status: EVIL }] }],
+    ["failed_jobs", { jobs: [{ id: EVIL, queue: EVIL, class: EVIL, connection: EVIL, failed_at: EVIL, exception: EVIL }] }],
+  ])("%s table", (kind, data) => {
+    const root = mountView(renderTable, result("…", { kind, data }), host());
+    expectInert(root);
+    expect(root.querySelector("button.link")).toBeNull();
   });
 
   test("an error text is shown as text", () => {
@@ -161,6 +174,27 @@ describe("tables", () => {
     expect(rows()).toHaveLength(1);
   });
 
+  test("search and filters survive a redraw; a value that is gone is dropped", () => {
+    const h = host();
+    const first = mountView(renderTable, result("…", routes), h);
+    const search = first.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = "api";
+    search.dispatchEvent(new Event("input"));
+    const select = first.querySelector<HTMLSelectElement>("select")!;
+    select.value = "POST";
+    select.dispatchEvent(new Event("change"));
+
+    const again = mountView(renderTable, result("…", routes), h);
+    expect(again.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe("api");
+    expect(again.querySelector<HTMLSelectElement>("select")!.value).toBe("POST");
+    expect(again.querySelectorAll("tbody tr")).toHaveLength(1);
+
+    const onlyGet = { kind: "routes", data: { routes: [{ method: "GET", uri: "api/x", action: "Closure" }] } };
+    const refreshed = mountView(renderTable, result("…", onlyGet), h);
+    expect(refreshed.querySelector<HTMLSelectElement>("select")!.value).toBe("");
+    expect(refreshed.querySelector("tbody")?.textContent).toContain("api/x");
+  });
+
   test("migrations: status filter", () => {
     const spec = tableSpec("migrations", {
       ran: 1,
@@ -205,6 +239,30 @@ describe("model", () => {
     expect(uiData(r, "ddev_laravel_routes")).toMatchObject({ ok: true, kind: "routes", data: { count: 1 } });
     const status: ToolResult = { content: [{ type: "text", text: 'DDEV Project Status:\n\n{"name":"shop"}' }] };
     expect(uiData(status, "ddev_project_status")).toMatchObject({ kind: "project", data: { name: "shop" } });
+  });
+
+  test.each([
+    ["ddev_describe_services", "services", { services: [{ name: "web", status: "running" }] }],
+    ["ddev_laravel_migrations_status", "migrations", { ran: 1, pending: 0, migrations: [{ name: "a", status: "Ran" }] }],
+    ["ddev_laravel_log", "log", { groups: [{ level: "ERROR", message: "boom", count: 1 }] }],
+    ["ddev_laravel_failed_jobs", "failed_jobs", { count: 1, jobs: [{ id: "1", queue: "default" }] }],
+  ])("%s without _meta still gives its table", (tool, kind, data) => {
+    const found = uiData({ content: [{ type: "text", text: JSON.stringify(data) }] }, tool);
+    expect(found).toMatchObject({ ok: true, kind });
+    expect(tableSpec(found.kind, found.data)?.rows).toHaveLength(1);
+  });
+
+  test("plain-text results without _meta are shown as text, not as an empty list", () => {
+    const projects = mountView(renderStatus, result("Found 1 DDEV projects:\n\n• shop (running)"), host({ toolName: "ddev_list_projects" }));
+    expect(projects.textContent).toContain("• shop (running)");
+    const snapshots = mountView(renderTable, result("1 snapshot(s):\n\n• before"), host({ toolName: "ddev_snapshot_list" }));
+    expect(snapshots.textContent).toContain("• before");
+  });
+
+  test("the event card prefers the project the server resolved", () => {
+    const named = { ok: true, kind: "event", action: "restart", name: "parsed" };
+    expect(eventSummary({ ...named, project: "shop" }, "").project).toBe("shop");
+    expect(eventSummary({ ...named, project: null }, "").project).toBe("parsed");
   });
 
   test("only read tools are callable from a view", () => {

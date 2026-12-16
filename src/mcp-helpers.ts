@@ -5,8 +5,6 @@ import type { ProjectTarget } from "./ddev-command.js";
 import type { LaravelInfo } from "./laravel-service.js";
 import { UI_DATA_KEY, type UiView } from "./ui-contract.js";
 
-export { UI_DATA_KEY };
-
 export interface ServerConfig {
   defaultProjectName?: string;
   allowWriteOperations?: boolean;

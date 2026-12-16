@@ -3,13 +3,14 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { clear, h } from "./dom.js";
 import { labels } from "./i18n.js";
 import { canCall, type ToolResult } from "./model.js";
-import type { RenderView, ViewHost } from "./view.js";
+import type { RenderView, TableState, ViewHost } from "./view.js";
 
 export function mount(name: string, render: RenderView): void {
   const root = document.getElementById("app") ?? document.body.appendChild(h("div"));
   const app = new App({ name: `ddev-mcp ${name}`, version: "1.0.0" });
   let args: Record<string, unknown> = {};
   let result: ToolResult | undefined;
+  const tableState: TableState = { query: "", chosen: {} };
 
   const toolName = (): string | undefined => app.getHostContext()?.toolInfo?.tool.name;
 
@@ -18,6 +19,7 @@ export function mount(name: string, render: RenderView): void {
     document.documentElement.classList.toggle("light", context?.theme === "light");
     const tool = toolName();
     const host: ViewHost = {
+      tableState,
       toolName: tool,
       locale: context?.locale,
       t: labels(context?.locale ?? navigator.language),

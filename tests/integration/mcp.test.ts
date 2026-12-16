@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client, type CallToolResult } from "@modelcontextprotocol/client";
+import { Client, ProtocolError, type CallToolResult } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { STATE_FILE, type TestProject } from "./projects.js";
 
@@ -28,7 +28,14 @@ async function startServer(flags: string[] = []) {
   return {
     client,
     async call(name: string, args: Record<string, unknown> = {}) {
-      const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      let result: CallToolResult;
+      try {
+        result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      } catch (error) {
+        // SDK 2: unknown or disabled tools are a protocol error, not an isError result.
+        if (error instanceof ProtocolError) return { isError: true, text: error.message };
+        throw error;
+      }
       const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
       return { isError: result.isError === true, text };
     },
@@ -84,6 +91,7 @@ test("annotations arrive over stdio and follow the access level", async () => {
 test("exec is not available in read mode", async () => {
   const result = await readOnly.call("ddev_exec_command", { project_name: mysql.name, command: "true" });
   expect(result.isError).toBe(true);
+  expect(result.text).toContain("ddev_exec_command");
 });
 
 test("lists the test projects", async () => {
@@ -390,6 +398,7 @@ test(
 
     const denied = await writable.call("ddev_import_db", { project_name: pg.name, file: ".tarballs/it.sql.gz" });
     expect(denied.isError).toBe(true);
+    expect(denied.text).toContain("ddev_import_db");
 
     const destructive = await startServer(["--allow-destructive"]);
     try {

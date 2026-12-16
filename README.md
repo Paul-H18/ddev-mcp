@@ -116,7 +116,8 @@ the "via ddev-mcp" mark in its header and follows the host's light or dark theme
 | Filterable table: text search, method/status/level filters, collapsible stack traces | `ddev_laravel_routes`, `ddev_laravel_migrations_status`, `ddev_laravel_log`, `ddev_laravel_failed_jobs`, `ddev_describe_services`, `ddev_snapshot_list` |
 
 - The text result is unchanged. Clients without MCP Apps (Claude Code CLI, Cursor, …) see exactly what they saw
-  before; the card's data travels in the result's `_meta` and is not shown to the model.
+  before. The card's data travels in the result's `_meta`, which is meant for the card; whether a client also
+  passes `_meta` to the model is up to the client.
 - A view may only call read tools itself (Refresh). Start, stop and every other write stays with the model and the
   access level you configured. URLs open through the host, only `http(s)` links are clickable.
 - Each view is one self-contained HTML file (CSS, JS and SVG inline, no external requests), built by
