@@ -5,8 +5,8 @@ import {
   artisanCommands,
   assertSnapshotCoversDatabase,
   runArtisan,
-  truncate,
 } from "../laravel-service.js";
+import { truncate } from "../text.js";
 import { createSafetySnapshot } from "../snapshot-service.js";
 import { InputError, assertArtisanCommand, splitArgs } from "../validation.js";
 

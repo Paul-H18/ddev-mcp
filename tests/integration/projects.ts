@@ -16,3 +16,9 @@ export interface LaravelProject {
   name: string;
   path: string;
 }
+
+/** A Node test project (see NODE_PROJECTS in global-setup.ts). */
+export interface NodeProject {
+  name: string;
+  path: string;
+}

@@ -188,3 +188,16 @@ export function assertArtisanCommand(name: string): string {
     "only a command name like make:model (lowercase letters, digits, ':', '_', '-')."
   );
 }
+
+/**
+ * npm package to add: a registry name with an optional version, range or tag
+ * (zod, @nuxt/image@^1.0.0, react@latest). No URLs, Git or file references.
+ */
+export function assertPackageSpec(spec: string): string {
+  return assertPattern(
+    "package",
+    spec,
+    /^(@[a-z0-9~][a-z0-9._~-]{0,100}\/)?[a-z0-9~][a-z0-9._~-]{0,200}(@[A-Za-z0-9^~<>=*][A-Za-z0-9.^~<>=*+_-]{0,60})?$/,
+    "only a registry package like zod, @nuxt/image or react@^19.0.0."
+  );
+}

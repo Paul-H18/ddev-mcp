@@ -1,4 +1,5 @@
-import { parseArtisanJson, splitMarked, truncate } from "../../src/laravel-service.js";
+import { parseArtisanJson, splitMarked } from "../../src/laravel-service.js";
+import { truncate } from "../../src/text.js";
 import { parseMigrationStatus } from "../../src/tools/ddev_laravel_migrations_status.js";
 import { artisanAccess, assertArtisanAllowed } from "../../src/access-policy.js";
 import { assertArtisanCommand, assertJobId, assertModelName } from "../../src/validation.js";

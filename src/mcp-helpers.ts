@@ -3,6 +3,7 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/serv
 import type { AccessLevel } from "./access-policy.js";
 import type { ProjectTarget } from "./ddev-command.js";
 import type { LaravelInfo } from "./laravel-service.js";
+import { selectNodeApp, type NodeApp } from "./node-service.js";
 import { UI_DATA_KEY, type UiView } from "./ui-contract.js";
 
 export interface ServerConfig {
@@ -22,12 +23,14 @@ export interface ToolContext {
   project: ProjectTarget;
   /** Set for tools that require Laravel: the checked target project. */
   laravel?: LaravelInfo;
+  /** Set for tools that require Node: the apps found in the target project (at least one). */
+  node?: NodeApp[];
 }
 
 /** Framework a tool needs; the tool is only offered in matching projects. */
 export interface ToolRequirement {
-  framework: "laravel";
-  /** Composer package that must also be installed, e.g. laravel/horizon. */
+  framework: "laravel" | "node";
+  /** Laravel only: Composer package that must also be installed, e.g. laravel/horizon. */
   package?: string;
 }
 
@@ -55,6 +58,16 @@ export const projectNameField = z
 
 /** Requirement of the Laravel tools. */
 export const LARAVEL: ToolRequirement = { framework: "laravel" };
+
+/** Requirement of the Node tools. */
+export const NODE: ToolRequirement = { framework: "node" };
+
+/** Shared schema field for Node tools. */
+export const appDirField = z
+  .string()
+  .max(300)
+  .optional()
+  .describe("Folder of the Node app relative to the project root, e.g. frontend (default: the project root, else the only app found)");
 
 export function defineTool<Shape extends z.ZodRawShape>(def: ToolDefinition<Shape>): ToolDefinition<Shape> {
   return def;
@@ -93,6 +106,12 @@ export function readOnlyInReadMode(level: AccessLevel): ToolAnnotations {
 export function laravelOf(context: ToolContext): LaravelInfo {
   if (!context.laravel) throw new Error("Internal error: Laravel tool called without a checked Laravel project");
   return context.laravel;
+}
+
+/** The Node app a call is about: `app_dir` if given, else the project's main app. */
+export function nodeOf(context: ToolContext, appDir?: string): NodeApp {
+  if (!context.node) throw new Error("Internal error: Node tool called without a checked Node project");
+  return selectNodeApp(context.node, appDir);
 }
 
 export function textResult(text: string): CallToolResult {

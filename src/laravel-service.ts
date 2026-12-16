@@ -1,17 +1,13 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { DdevCommandError, runInProject, type ProjectTarget } from "./ddev-command.js";
-import { projectRoot } from "./project-service.js";
-import { findDdevRoot } from "./project-roots.js";
-import { resolveInsideProject } from "./project-paths.js";
+import { targetProjectDir } from "./project-service.js";
+import { CONTAINER_ROOT, resolveInsideProject } from "./project-paths.js";
+import { truncate } from "./text.js";
 import { InputError } from "./validation.js";
 import { CONFIG_SCRIPT, ERROR_MARKER, RESULT_MARKER } from "./laravel-php.js";
 
 export { ERROR_MARKER, RESULT_MARKER };
-
-/** Where the project is mounted in the DDEV web container. */
-const CONTAINER_ROOT = "/var/www/html";
-
 
 export interface LaravelInfo {
   /** Host path of the DDEV project. */
@@ -87,14 +83,6 @@ export function detectLaravel(projectDir: string): LaravelInfo | null {
   } catch {
     return null;
   }
-}
-
-/** Host directory of the DDEV project a target points at. */
-export function targetProjectDir(target: ProjectTarget): Promise<string> {
-  if (target.name) return projectRoot(target);
-  const dir = findDdevRoot(target.cwd ?? process.cwd());
-  if (!dir) return Promise.reject(new InputError("No DDEV project found; pass project_name"));
-  return Promise.resolve(dir);
 }
 
 /** Laravel details of the targeted project; throws if it is not a Laravel app. */
@@ -205,15 +193,6 @@ export function parseArtisanJson(output: string): unknown {
     }
   }
   throw new DdevCommandError(`Artisan did not return JSON: ${truncate(text, 500)}`);
-}
-
-/** Shorten text to `max` characters, keeping its start (or its end for logs and test output). */
-export function truncate(text: string, max: number, keep: "head" | "tail" = "head"): string {
-  if (text.length <= max) return text;
-  const dropped = text.length - max;
-  return keep === "head"
-    ? `${text.slice(0, max)}\n… [truncated ${dropped} characters]`
-    : `[truncated ${dropped} characters] …\n${text.slice(-max)}`;
 }
 
 /** Names of the artisan commands the app has (`list --format=json`). */

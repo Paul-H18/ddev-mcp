@@ -56,3 +56,6 @@ test*.js
 
 
 
+
+# DDEV projects of the integration tests (kept between runs)
+.integration-projects/

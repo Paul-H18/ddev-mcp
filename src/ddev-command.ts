@@ -2,10 +2,19 @@ import { execFile } from "node:child_process";
 import { assertProjectName } from "./validation.js";
 
 export class DdevCommandError extends Error {
-  constructor(message: string) {
+  /** Set when ddev ran and exited non-zero (not for timeouts or a missing binary). */
+  readonly result?: FailedRun;
+
+  constructor(message: string, result?: FailedRun) {
     super(message);
     this.name = "DdevCommandError";
+    this.result = result;
   }
+}
+
+/** Output of a call that exited non-zero; `ddev exec` passes on the command's exit code. */
+export interface FailedRun extends RunResult {
+  exitCode: number;
 }
 
 export interface RunOptions {
@@ -69,7 +78,8 @@ export function runDdevFull(args: string[], options: RunOptions = {}): Promise<R
             clean(stderr) ||
             clean(stdout) ||
             (error.killed ? `timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS} ms` : error.message);
-          reject(new DdevCommandError(`ddev ${args[0] ?? ""} failed: ${detail}`));
+          const failed = typeof error.code === "number" && !error.killed ? { exitCode: error.code, stdout, stderr } : undefined;
+          reject(new DdevCommandError(`ddev ${args[0] ?? ""} failed: ${detail}`, failed));
           return;
         }
         resolve({ stdout, stderr });

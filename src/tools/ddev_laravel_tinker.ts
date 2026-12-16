@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { LARAVEL, MODIFYING, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
 import { DdevCommandError } from "../ddev-command.js";
-import { runLaravelPhp, splitMarked, truncate } from "../laravel-service.js";
+import { runLaravelPhp, splitMarked } from "../laravel-service.js";
+import { truncate } from "../text.js";
 import { TINKER_SCRIPT } from "../laravel-php.js";
 
 const MAX_OUTPUT = 20_000;

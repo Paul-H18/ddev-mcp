@@ -14,7 +14,7 @@ const args = argv[0] === "--skip-hooks" ? argv.slice(1) : argv;
 
 const project = (name) => ({
   name,
-  status: "running",
+  status: process.env.FAKE_DDEV_STATUS || "running",
   type: "laravel",
   approot: process.env.FAKE_DDEV_ROOT || process.cwd(),
   shortroot: "~/fake",
@@ -25,7 +25,14 @@ const project = (name) => ({
     web: { short_name: "web", status: "running", image: "ddev/ddev-webserver", exposed_ports: "80,443", https_url: `https://${name}.ddev.site` },
     db: { short_name: "db", status: "running", image: "ddev/ddev-dbserver-mysql-8.0", exposed_ports: "3306" },
   },
+  // Extra or replaced fields, e.g. webserver_type.
+  ...JSON.parse(process.env.FAKE_DDEV_DESCRIBE || "{}"),
 });
+
+// Scripted answers for `ddev exec`: [{ match, stdout?, stderr?, exit? }]; the
+// first whose `match` occurs in the joined arguments wins.
+const scripted =
+  args[0] === "exec" && JSON.parse(process.env.FAKE_DDEV_EXEC || "[]").find((answer) => args.join(" ").includes(answer.match));
 
 const MAIL = {
   ID: "abc123",
@@ -71,7 +78,15 @@ const ARTISAN = {
 
 const curlUrl = () => args.find((a) => a.startsWith("http://127.0.0.1:8025/")) || "";
 
-if ((args[0] === "list" || args[0] === "describe") && process.env.FAKE_DDEV_DOWN) {
+if (scripted) {
+  process.stdout.write(scripted.stdout || "");
+  process.stderr.write(scripted.stderr || "");
+  if (scripted.exit) {
+    // Like ddev: the command's exit code and one more line on stderr.
+    process.stderr.write(`Failed to execute command \`${args.slice(args.indexOf("--") + 1).join(" ")}\`: exit status ${scripted.exit}\n`);
+    process.exit(scripted.exit);
+  }
+} else if ((args[0] === "list" || args[0] === "describe") && process.env.FAKE_DDEV_DOWN) {
   process.stderr.write("Docker is not running\n");
   process.exit(1);
 } else if (artisanCommand !== undefined && args.includes("FAIL")) {

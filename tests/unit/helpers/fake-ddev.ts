@@ -61,6 +61,9 @@ export function installFakeDdev(): FakeDdev {
       delete process.env.FAKE_DDEV_HORIZON_INACTIVE;
       delete process.env.FAKE_DDEV_TESTS_FAIL;
       delete process.env.FAKE_DDEV_DOWN;
+      delete process.env.FAKE_DDEV_STATUS;
+      delete process.env.FAKE_DDEV_DESCRIBE;
+      delete process.env.FAKE_DDEV_EXEC;
     },
     cleanup() {
       process.env.PATH = originalPath;

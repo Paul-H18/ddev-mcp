@@ -2,6 +2,9 @@ import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { InputError } from "./validation.js";
 
+/** Where the project is mounted in the DDEV web container. */
+export const CONTAINER_ROOT = "/var/www/html";
+
 function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));

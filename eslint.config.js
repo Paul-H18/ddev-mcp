@@ -177,6 +177,8 @@ export default tseslint.config(
       'dist/**/*',
       'node_modules/**/*',
       'coverage/**/*',
+      '.integration-projects/**',
+      'tests/integration/fixtures/**',
       '*.config.js',
       '*.config.ts',
     ],

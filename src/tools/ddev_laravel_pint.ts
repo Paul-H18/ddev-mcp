@@ -3,7 +3,8 @@ import { join, relative, sep } from "node:path";
 import { z } from "zod";
 import { LARAVEL, MODIFYING, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
 import { DdevCommandError } from "../ddev-command.js";
-import { runInApp, truncate } from "../laravel-service.js";
+import { runInApp } from "../laravel-service.js";
+import { truncate } from "../text.js";
 import { resolveInsideProject } from "../project-paths.js";
 import { InputError } from "../validation.js";
 

@@ -1,5 +1,6 @@
 import { DdevCommandError, parseDdevJson, runDdev, type ProjectTarget } from "./ddev-command.js";
-import { assertProjectName } from "./validation.js";
+import { findDdevRoot } from "./project-roots.js";
+import { InputError, assertProjectName } from "./validation.js";
 
 export interface DDEVProject {
   name: string;
@@ -62,6 +63,14 @@ export async function projectRoot(target: ProjectTarget): Promise<string> {
     throw new DdevCommandError(`DDEV project not found: ${target.name ?? target.cwd ?? "current"}`);
   }
   return status.approot;
+}
+
+/** Host directory of the DDEV project a target points at. */
+export function targetProjectDir(target: ProjectTarget): Promise<string> {
+  if (target.name) return projectRoot(target);
+  const dir = findDdevRoot(target.cwd ?? process.cwd());
+  if (!dir) return Promise.reject(new InputError("No DDEV project found; pass project_name"));
+  return Promise.resolve(dir);
 }
 
 export async function listProjects(): Promise<DDEVProject[]> {

@@ -29,6 +29,18 @@ import ddev_laravel_tinker from "./ddev_laravel_tinker.js";
 import ddev_list_projects from "./ddev_list_projects.js";
 import ddev_logs from "./ddev_logs.js";
 import ddev_mailpit from "./ddev_mailpit.js";
+import ddev_node_add from "./ddev_node_add.js";
+import ddev_node_build from "./ddev_node_build.js";
+import ddev_node_dev_log from "./ddev_node_dev_log.js";
+import ddev_node_dev_server from "./ddev_node_dev_server.js";
+import ddev_node_info from "./ddev_node_info.js";
+import ddev_node_install from "./ddev_node_install.js";
+import ddev_node_lint from "./ddev_node_lint.js";
+import ddev_node_outdated from "./ddev_node_outdated.js";
+import ddev_node_routes from "./ddev_node_routes.js";
+import ddev_node_run_script from "./ddev_node_run_script.js";
+import ddev_node_scripts from "./ddev_node_scripts.js";
+import ddev_node_typecheck from "./ddev_node_typecheck.js";
 import ddev_project_status from "./ddev_project_status.js";
 import ddev_restart_project from "./ddev_restart_project.js";
 import ddev_snapshot_create from "./ddev_snapshot_create.js";
@@ -69,6 +81,18 @@ export const tools: ToolDefinition[] = [
   ddev_list_projects,
   ddev_logs,
   ddev_mailpit,
+  ddev_node_add,
+  ddev_node_build,
+  ddev_node_dev_log,
+  ddev_node_dev_server,
+  ddev_node_info,
+  ddev_node_install,
+  ddev_node_lint,
+  ddev_node_outdated,
+  ddev_node_routes,
+  ddev_node_run_script,
+  ddev_node_scripts,
+  ddev_node_typecheck,
   ddev_project_status,
   ddev_restart_project,
   ddev_snapshot_create,

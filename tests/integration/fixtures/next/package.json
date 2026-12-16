@@ -1,0 +1,7 @@
+{
+  "name": "it-next",
+  "private": true,
+  "scripts": { "dev": "next dev", "build": "next build", "lint": "eslint .", "hello": "node -e \"console.log('hello from script', process.argv.slice(1).join('|'))\"" },
+  "dependencies": { "next": "^16.0.0", "react": "^19.0.0", "react-dom": "^19.0.0" },
+  "devDependencies": { "@types/node": "^24.0.0", "@types/react": "^19.0.0", "eslint": "^9.0.0", "typescript": "^5.0.0" }
+}

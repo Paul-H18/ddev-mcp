@@ -1,6 +1,6 @@
 // Integration tests: build the server, start it over stdio and run it against
-// two temporary DDEV projects (MySQL 8.0 + Postgres 17) that are deleted
-// afterwards. Run locally with `npm run test:integration` (needs Docker + DDEV).
+// real DDEV projects in .integration-projects/, which are kept for the next run
+// (see global-setup.ts). Run with `npm run test:integration` (needs Docker + DDEV).
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
@@ -9,6 +9,8 @@ module.exports = {
   globalTeardown: '<rootDir>/tests/integration/global-teardown.ts',
   testTimeout: 120000,
   maxWorkers: 1,
+  // Kept DDEV projects and their node_modules are not ours to scan.
+  modulePathIgnorePatterns: ['<rootDir>/.integration-projects/', '<rootDir>/tests/integration/fixtures/'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',

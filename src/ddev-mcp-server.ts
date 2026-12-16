@@ -14,6 +14,7 @@ import { InputError, assertProjectName } from "./validation.js";
 import { accessLevelFromFlags, allows, type AccessLevel } from "./access-policy.js";
 import { ddevRootsFromUris, findDdevRoot } from "./project-roots.js";
 import { detectLaravel, laravelForTarget, type LaravelInfo } from "./laravel-service.js";
+import { detectNodeApps, nodeForTarget } from "./node-service.js";
 import { VERSION } from "./version.js";
 
 export type { ServerConfig };
@@ -73,20 +74,25 @@ export class DDEVMCPServer {
   refreshFrameworkTools(options: { retry?: boolean; knownDirs?: boolean } = {}): void {
     if (this.frameworkTools.length === 0) return;
     this.frameworkChain = this.frameworkChain.then(async () => {
-      let found: LaravelInfo[];
+      let laravelApps: LaravelInfo[];
+      let hasNode: boolean;
       try {
         const dirs = options.knownDirs && this.workspaceDirs ? this.workspaceDirs : await this.workspaceDirectories();
         this.workspaceDirs = dirs;
-        found = dirs.map((dir) => detectLaravel(dir)).filter((info): info is LaravelInfo => info !== null);
+        laravelApps = dirs.map((dir) => detectLaravel(dir)).filter((info): info is LaravelInfo => info !== null);
+        hasNode = dirs.some((dir) => detectNodeApps(dir).length > 0);
       } catch (error) {
         // Keep the current tool list; try again once (e.g. DDEV was still starting).
-        console.error(`Could not check the workspace for Laravel: ${error instanceof Error ? error.message : String(error)}`);
+        console.error(`Could not check the workspace for frameworks: ${error instanceof Error ? error.message : String(error)}`);
         if (options.retry !== false) setTimeout(() => this.refreshFrameworkTools({ retry: false }), FRAMEWORK_RETRY_MS).unref();
         return;
       }
-      const packages = new Set(found.flatMap((info) => [...info.packages]));
+      const packages = new Set(laravelApps.flatMap((info) => [...info.packages]));
       for (const { tool, handle } of this.frameworkTools) {
-        const wanted = found.length > 0 && (!tool.requires?.package || packages.has(tool.requires.package));
+        const wanted =
+          tool.requires?.framework === "node"
+            ? hasNode
+            : laravelApps.length > 0 && (!tool.requires?.package || packages.has(tool.requires.package));
         if (handle.enabled !== wanted) {
           if (wanted) handle.enable();
           else handle.disable();
@@ -190,13 +196,15 @@ export class DDEVMCPServer {
       try {
         project = await this.resolveTarget(args.project_name as string | undefined);
         // The tool list follows the workspace, but project_name can point elsewhere.
-        const laravel = tool.requires ? await laravelForTarget(project, tool.requires.package) : undefined;
-        result = await tool.handler(args, { accessLevel: this.accessLevel, project, laravel });
+        const laravel =
+          tool.requires?.framework === "laravel" ? await laravelForTarget(project, tool.requires.package) : undefined;
+        const node = tool.requires?.framework === "node" ? await nodeForTarget(project) : undefined;
+        result = await tool.handler(args, { accessLevel: this.accessLevel, project, laravel, node });
       } catch (error) {
         result = errorResult(error);
       } finally {
-        // A write may have turned a project into a Laravel app or added a package
-        // (composer require, create-project). Re-reading the known folders needs no ddev call.
+        // A write may have created a Laravel or Node app or added a package
+        // (composer require, create-project, npm install). Re-reading the known folders needs no ddev call.
         if (this.accessLevel !== "read") this.refreshFrameworkTools({ knownDirs: true });
       }
       return this.withUiMeta(tool, result, startedAt, project);

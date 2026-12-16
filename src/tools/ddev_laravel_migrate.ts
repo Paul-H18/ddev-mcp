@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { LARAVEL, MODIFYING, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
 import { assertAccess, type AccessLevel } from "../access-policy.js";
-import { assertSnapshotCoversDatabase, runArtisan, truncate } from "../laravel-service.js";
+import { assertSnapshotCoversDatabase, runArtisan } from "../laravel-service.js";
+import { truncate } from "../text.js";
 import { createSafetySnapshot } from "../snapshot-service.js";
 import { InputError } from "../validation.js";
 

@@ -4,6 +4,8 @@ module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
   testMatch: ['<rootDir>/tests/unit/**/*.test.ts'],
+  // Kept DDEV projects and their node_modules are not ours to scan.
+  modulePathIgnorePatterns: ['<rootDir>/.integration-projects/', '<rootDir>/tests/integration/fixtures/'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',

@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import { installFakeDdev, type FakeDdev } from "./helpers/fake-ddev.js";
 import { connect } from "./helpers/client.js";
 import { makeLaravelApp, makePlainProject } from "./helpers/laravel-fixture.js";
-import { LARAVEL_READ_TOOLS, LARAVEL_WRITE_TOOLS, READ_TOOLS } from "./helpers/tool-lists.js";
+import { makeNodeApp } from "./helpers/node-fixture.js";
+import { LARAVEL_READ_TOOLS, LARAVEL_WRITE_TOOLS, NODE_READ_TOOLS, NODE_WRITE_TOOLS, READ_TOOLS } from "./helpers/tool-lists.js";
 
 let fake: FakeDdev;
 let base: string;
@@ -135,7 +136,7 @@ describe("review fixes", () => {
     process.env.FAKE_DDEV_ROOT = laravel;
     const mcp = await connect({ defaultProjectName: "demo" });
     expect(await laravelNames(mcp)).toEqual([]);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/Could not check the workspace for Laravel/));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/Could not check the workspace for frameworks/));
     await mcp.close();
   });
 
@@ -162,6 +163,54 @@ describe("review fixes", () => {
     await mcp.call("ddev_composer_command", { command: "require laravel/horizon" });
     await mcp.server.frameworkSettled();
     expect(await laravelNames(mcp)).toContain("ddev_laravel_horizon");
+    await mcp.close();
+  });
+});
+
+describe("Node tools", () => {
+  const nodeNames = async (mcp: Mcp) => (await names(mcp)).filter((n) => n.startsWith("ddev_node_"));
+
+  test("a Node project gets them, without the Laravel tools; a plain one gets neither", async () => {
+    const app = makeNodeApp(makePlainProject(join(base, "next")));
+    const read = await connect({}, { roots: [uri(app)] });
+    expect(await names(read)).toEqual([...READ_TOOLS, ...NODE_READ_TOOLS].sort());
+    await read.close();
+    const write = await connect({ allowWriteOperations: true }, { roots: [uri(app)] });
+    expect(await nodeNames(write)).toEqual([...NODE_READ_TOOLS, ...NODE_WRITE_TOOLS].sort());
+    await write.close();
+    const none = await connect({ allowWriteOperations: true }, { roots: [uri(plain)] });
+    expect(await nodeNames(none)).toEqual([]);
+    await none.close();
+  });
+
+  test("a Laravel app with Vite gets both, one with a frontend folder too", async () => {
+    const vite = makeNodeApp(makeLaravelApp(join(base, "laravel-vite")), { framework: "vite", scripts: { dev: "vite" } });
+    const split = makeLaravelApp(join(base, "laravel-split"));
+    makeNodeApp(join(split, "frontend"));
+    for (const root of [vite, split]) {
+      const mcp = await connect({}, { roots: [uri(root)] });
+      expect(await names(mcp)).toEqual([...READ_TOOLS, ...LARAVEL_READ_TOOLS, ...NODE_READ_TOOLS].sort());
+      await mcp.close();
+    }
+  });
+
+  test("a call checks the target project", async () => {
+    const mcp = await connect({}, { roots: [uri(join(base, "next"))] });
+    process.env.FAKE_DDEV_ROOT = plain;
+    const result = await mcp.call("ddev_node_info", { project_name: "other" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/'other' has no Node frontend/);
+    await mcp.close();
+  });
+
+  test("a write call re-checks the workspace, e.g. after a scaffold", async () => {
+    const root = makePlainProject(join(base, "scaffold"));
+    const mcp = await connect({ allowWriteOperations: true }, { roots: [uri(root)] });
+    expect(await nodeNames(mcp)).toEqual([]);
+    makeNodeApp(root, { framework: "nuxt" });
+    await mcp.call("ddev_exec_command", { command: "npx nuxi init ." });
+    await mcp.server.frameworkSettled();
+    expect(await nodeNames(mcp)).toContain("ddev_node_info");
     await mcp.close();
   });
 });

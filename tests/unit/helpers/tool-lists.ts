@@ -83,3 +83,18 @@ export const LARAVEL_WRITE_TOOLS = [
   "ddev_laravel_test",
   "ddev_laravel_tinker",
 ];
+
+/** Node tools offered in read mode in a project with a Node frontend (sorted). */
+export const NODE_READ_TOOLS = [
+  "ddev_node_dev_log",
+  "ddev_node_dev_server",
+  "ddev_node_info",
+  "ddev_node_lint",
+  "ddev_node_outdated",
+  "ddev_node_routes",
+  "ddev_node_scripts",
+  "ddev_node_typecheck",
+];
+
+/** Node tools added from write mode on (sorted). */
+export const NODE_WRITE_TOOLS = ["ddev_node_add", "ddev_node_build", "ddev_node_install", "ddev_node_run_script"];

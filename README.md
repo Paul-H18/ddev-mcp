@@ -87,6 +87,35 @@ that its target project is a Laravel app. Artisan runs in the web container (`dd
 - `ddev_laravel_pint` - Format code with Pint, or only check it (`test`) [write]
 - `ddev_laravel_tinker` - Run PHP code in the booted app and get the value of the last expression, with a time limit (default 30 s) [write]
 
+#### Node frontends (Next.js, Nuxt, React, Vite)
+
+These tools only appear when the workspace project has a Node app: a `package.json` with `next`, `nuxt`, `react` or
+`vite`, in the project root or up to two folders below (e.g. `frontend/`, `apps/web/`). That includes Laravel apps that
+use Vite for their assets. The workspace project is found as for the Laravel tools. The app in the project root is the
+default, else the only one found; with several apps, pass `app_dir`. The package manager (npm, pnpm, yarn, bun) comes
+from the `packageManager` field or the lockfile. Everything runs in the web container (`ddev exec`).
+
+- `ddev_node_info` - Framework and version, package manager, Next router or Nuxt modules, main packages, all apps found [read]
+- `ddev_node_scripts` - Scripts in `package.json` [read]
+- `ddev_node_routes` - File-based routes of Next.js (`app/`, `pages/`) and Nuxt (`pages/`, `server/`) with files and HTTP methods [read]
+- `ddev_node_outdated` - Direct dependencies with a newer version [read]
+- `ddev_node_lint` - ESLint findings with file, line and rule; never fixes [read]
+- `ddev_node_typecheck` - TypeScript errors with file and line (`tsc`, or `vue-tsc` for Vue and Nuxt), following project references [read]
+- `ddev_node_dev_server` - Dev server `status` and a preview of `configure` [read]; `start`, `stop`, `restart` and writing the config [write]
+- `ddev_node_dev_log` - Recent output of the dev server [read]
+- `ddev_node_run_script` - Run a script that ends by itself, with a time limit (default 600 s) [write]
+- `ddev_node_install` - Install the packages, optionally exactly as in the lockfile (`frozen`) [write]
+- `ddev_node_add` - Add packages from the npm registry [write]
+- `ddev_node_build` - Production build [write]
+
+**Dev server:** if `.ddev/config.yaml` (or a `config.*.yaml`) runs it as a daemon (`web_extra_daemons`),
+`ddev_node_dev_server` starts and stops that daemon. Otherwise it starts a background process in the container, which
+ends with the next stop or restart of the project. A DDEV URL needs an entry in `web_extra_exposed_ports`:
+`action: "configure"` shows a config with daemon and port, and with `write: true` writes it to
+`.ddev/config.node-dev.yaml` (never into your own files; restart the project afterwards). The project's main URL is only
+suggested with `webserver_type: generic`, because otherwise the container's web server claims it too. The app itself
+must accept the DDEV host name (Vite: `server.allowedHosts`, Next.js: `allowedDevOrigins`).
+
 **🔒 Security Features:** 
 - **No host shell**: `ddev` is started with an argument array (no shell on the host), and database clients run via `ddev exec --raw`, so tool arguments are never interpreted as shell code. Project and database names are validated.
 - **Access levels**: read (default), write (`--allow-write`) and destructive (`--allow-destructive`). Tools above the active level are not offered.
@@ -132,13 +161,13 @@ The server runs at one of three access levels. Each level includes the ones befo
 
 | Level         | Flag                  | Allows                                                                                  |
 |---------------|-----------------------|-----------------------------------------------------------------------------------------|
-| `read`        | (default)             | Status, lists, logs, read-only SQL, read-only Composer commands (`show`, `outdated`, `why`, `audit`, `validate`, …), snapshot list, database export, Xdebug status, reading Mailpit |
+| `read`        | (default)             | Status, lists, logs, read-only SQL, read-only Composer commands (`show`, `outdated`, `why`, `audit`, `validate`, …), snapshot list, database export, Xdebug status, reading Mailpit, linting and type-checking |
 | `write`       | `--allow-write`       | SQL writes (`INSERT`, `UPDATE`, `DELETE`, `ALTER`, …), commands in containers, all Composer commands, start/stop/restart, creating snapshots, switching Xdebug, deleting Mailpit mails |
 | `destructive` | `--allow-destructive` | Additionally `DROP TABLE`, `TRUNCATE`, restoring snapshots and importing databases     |
 
 Tools that need a higher level than the active one do not appear in `tools/list` and cannot be called.
 Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_command`, `ddev_laravel_artisan`,
-`ddev_laravel_migrate`) check every call.
+`ddev_laravel_migrate`, `ddev_node_dev_server`) check every call.
 
 **Laravel tools:**
 
@@ -160,6 +189,17 @@ Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_c
 - The Laravel tool list follows the workspace project. Clients that ignore `tools/list_changed` keep the list from
   their first request. If the workspace project is not a Laravel app, the Laravel tools are not offered, also not
   for other projects by `project_name`.
+
+**Node tools:**
+
+- `ddev_node_info`, `ddev_node_scripts` and `ddev_node_routes` only read files on the host.
+- `ddev_node_lint`, `ddev_node_typecheck` and `ddev_node_outdated` run the project's own tools in the container, also in
+  read mode. ESLint executes the project's config and plugins. They never run `package.json` scripts, never pass
+  `--fix`, and the type check keeps its build info outside the project.
+- `ddev_node_add` only takes registry names with an optional version, no URLs, Git or file references. Installing runs
+  the packages' install scripts in the container, unless the package manager blocks them.
+- Commands have a time limit inside the container, so a script that hangs does not keep running.
+- A stopped project is not started as a side effect; the tools that need the container say so instead.
 
 The lowest level of every tool is listed under [Tools](#tools).
 
@@ -525,6 +565,23 @@ The MCP server supports different project targeting modes depending on your conf
 { "name": "ddev_laravel_tinker", "arguments": { "code": "User::where('active', true)->count()" } }
 ```
 
+### Node
+
+```json5
+// Type errors with file and line
+{ "name": "ddev_node_typecheck", "arguments": {} }
+```
+
+```json5
+// Needs --allow-write; waits until the server listens and returns its URL
+{ "name": "ddev_node_dev_server", "arguments": { "action": "start" } }
+```
+
+```json5
+// Needs --allow-write; one entry per argument
+{ "name": "ddev_node_run_script", "arguments": { "script": "test", "args": ["--run", "src/cart.test.ts"] } }
+```
+
 ### Project Resolution (Multi-Project Mode Only)
 
 When no single project restriction is configured, the server resolves projects in this order:
@@ -598,9 +655,11 @@ shellcheck -x install/*.sh tests/install/*.sh   # lint the install scripts (also
 bash tests/install/smoke.sh  # install + update in a throwaway HOME (Linux, committed state only)
 ```
 
-The integration tests create three temporary DDEV projects (MySQL 8.0, PostgreSQL 17 and a Laravel app with
-MariaDB and Telescope) and delete them afterwards. The Laravel app is created with `composer create-project`, so
-the run needs network access and takes a few minutes longer.
+The integration tests use five DDEV projects (MySQL 8.0, PostgreSQL 17, Laravel with MariaDB and Telescope, Next.js
+with npm, Nuxt with pnpm). The first run creates them in `.integration-projects/` (gitignored), which needs network
+access and takes a few minutes. Later runs reset and reuse them; afterwards they are stopped, not deleted. With
+`DDEV_MCP_IT_FRESH=1`, and always in CI, they are created anew and deleted at the end. To remove them by hand, run
+`ddev delete -Oy <name>` for the `ddev-mcp-it-*` projects and delete the folder.
 
 ## License
 
