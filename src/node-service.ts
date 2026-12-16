@@ -276,6 +276,7 @@ export async function assertRunning(app: NodeApp): Promise<DDEVProject> {
 export async function runInNodeApp(app: NodeApp, command: string[], options: NodeRunOptions = {}): Promise<NodeRunResult> {
   if (!options.checked) await assertRunning(app);
   const limit = options.timeoutSeconds ?? 120;
+  const startedAt = Date.now();
   let result: NodeRunResult;
   try {
     const output = await runDdevFull(
@@ -287,9 +288,15 @@ export async function runInNodeApp(app: NodeApp, command: string[], options: Nod
     if (!(error instanceof DdevCommandError) || !error.result) throw error;
     result = { ...error.result };
   }
+  // 124 is the time limit; 137 is SIGKILL, from `timeout -k` after the limit or from elsewhere before it.
   if (result.exitCode === 124 || result.exitCode === 137) {
+    const seconds = (Date.now() - startedAt) / 1000;
+    const reason =
+      result.exitCode === 137 && seconds < limit
+        ? `was killed after ${seconds.toFixed(1)} s (SIGKILL), probably because the container ran out of memory.`
+        : `did not finish within ${limit} s and was stopped.`;
     const tail = [result.stdout, result.stderr].join("\n").replace(ANSI, "").replace(DDEV_FAILURE, "").trim().slice(-2000);
-    throw new DdevCommandError(`'${command.join(" ").slice(0, 200)}' did not finish within ${limit} s and was stopped.${tail ? `\n\n${tail}` : ""}`);
+    throw new DdevCommandError(`'${command.join(" ").slice(0, 200)}' ${reason}${tail ? `\n\n${tail}` : ""}`);
   }
   return {
     exitCode: result.exitCode,

@@ -194,6 +194,10 @@ export function assertArtisanCommand(name: string): string {
  * (zod, @nuxt/image@^1.0.0, react@latest). No URLs, Git or file references.
  */
 export function assertPackageSpec(spec: string): string {
+  // Package managers read these endings as a local archive, also after the @.
+  if (/\.(?:tgz|tar|tar\.gz)$/i.test(spec)) {
+    throw new InputError(`Invalid package '${spec}': archives are not allowed, only packages from the registry.`);
+  }
   return assertPattern(
     "package",
     spec,

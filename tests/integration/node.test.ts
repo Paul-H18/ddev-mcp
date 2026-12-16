@@ -163,6 +163,9 @@ describe("Next.js (npm, no daemon)", () => {
     expect(started.managed_by).toMatch(/^background process \d+$/);
     // A second start finds the first one, also without the port.
     expect(await write.json("ddev_node_dev_server", { action: "start" })).toMatchObject({ managed_by: started.managed_by, port: 4100 });
+    const restarted = await write.json("ddev_node_dev_server", { action: "restart" });
+    expect(restarted).toMatchObject({ running: true, port: 4100 });
+    expect(restarted.managed_by).not.toBe(started.managed_by);
     expect((await read.call("ddev_node_dev_log")).text).toMatch(/Source: background process[\s\S]*Next\.js/);
     expect(await write.json("ddev_node_dev_server", { action: "stop" })).toMatchObject({ running: false, managed_by: "none" });
     const left = await write.call("ddev_exec_command", { command: "pgrep -cf '[n]ext dev' || true" });
@@ -174,8 +177,12 @@ describe("Next.js (npm, no daemon)", () => {
     async () => {
       const preview = await read.call("ddev_node_dev_server", { action: "configure" });
       expect(preview.text).toMatch(/not written[\s\S]*https_port: 3000/);
+      await write.json("ddev_node_dev_server", { action: "start", port: 4100 });
       expect((await write.call("ddev_node_dev_server", { action: "configure", write: true })).isError).toBe(false);
-      expect((await read.json("ddev_node_dev_server")).notes.join("\n")).toMatch(/Restart the project/);
+      // The daemon is not active yet, so the background process goes on.
+      expect(await write.json("ddev_node_dev_server", { action: "restart" })).toMatchObject({ running: true, port: 4100 });
+      await write.json("ddev_node_dev_server", { action: "stop" });
+      expect((await read.json("ddev_node_dev_server")).notes.join("\n")).toMatch(/daemon 'node-dev' is in the DDEV config but not active yet/);
       expect((await write.call("ddev_restart_project")).isError).toBe(false);
 
       // The daemon starts with the project; start only waits for the port.

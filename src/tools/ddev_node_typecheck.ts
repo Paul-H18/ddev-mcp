@@ -11,28 +11,58 @@ import { InputError } from "../validation.js";
 
 const MAX_CONFIGS = 10;
 
+interface TsConfig {
+  files?: unknown;
+  include?: unknown;
+  references?: unknown;
+}
+
+const isEmptyList = (value: unknown): boolean => Array.isArray(value) && value.length === 0;
+
 /**
- * The configs to check one by one. A tsconfig.json with `"files": []` and
- * `references` (Nuxt 4, Vite templates) checks nothing itself, and tsc would
- * report success; its references are what has to be checked.
+ * The configs to check one by one, following references at any depth. A
+ * tsconfig.json with `"files": []` and `references` (Nuxt 4, Vite templates)
+ * checks nothing itself, and tsc would report success; its references are what
+ * has to be checked. `skipped` has those above the limit or outside the project.
  */
-export function configsToCheck(app: NodeApp, config: string): string[] {
-  let data: { files?: unknown; include?: unknown; references?: unknown };
-  try {
-    data = parseJsonc(readFileSync(join(app.root, config), "utf8")) as typeof data;
-  } catch (error) {
-    throw new InputError(`Could not read ${config}: ${error instanceof Error ? error.message : String(error)}`);
+export function configsToCheck(app: NodeApp, config: string): { configs: string[]; skipped: string[] } {
+  const found: string[] = [];
+  const skipped: string[] = [];
+  const seen = new Set([config]);
+  // Grows while it is walked.
+  const queue = [config];
+  for (const file of queue) {
+    if (posix.join(app.dir, file).startsWith("..")) {
+      skipped.push(file);
+      continue;
+    }
+    // A missing reference is listed, so the caller can report it.
+    if (file !== config && !existsInApp(app, file)) {
+      found.push(file);
+      continue;
+    }
+    let data: TsConfig | null;
+    try {
+      data = parseJsonc(readFileSync(join(app.root, file), "utf8")) as TsConfig | null;
+    } catch (error) {
+      throw new InputError(`Could not read ${file}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const references = Array.isArray(data?.references) ? (data.references as ({ path?: unknown } | null)[]) : [];
+    const paths = references
+      .map((reference) => reference?.path)
+      .filter((path): path is string => typeof path === "string")
+      .map((path) => {
+        const target = posix.join(posix.dirname(file), path);
+        return target.endsWith(".json") ? target : posix.join(target, "tsconfig.json");
+      });
+    const empty = isEmptyList(data?.files) && (!data?.include || isEmptyList(data.include));
+    if (!empty || paths.length === 0) found.push(file);
+    for (const path of paths) {
+      if (!seen.has(path)) queue.push(path);
+      seen.add(path);
+    }
   }
-  const references = Array.isArray(data?.references) ? (data.references as { path?: unknown }[]) : [];
-  const paths = references
-    .map((reference) => reference?.path)
-    .filter((path): path is string => typeof path === "string")
-    .map((path) => {
-      const target = posix.join(posix.dirname(config), path);
-      return target.endsWith(".json") ? target : posix.join(target, "tsconfig.json");
-    });
-  const empty = Array.isArray(data?.files) && data.files.length === 0 && !data.include;
-  return (empty && paths.length > 0 ? paths : [config, ...paths]).slice(0, MAX_CONFIGS);
+  return { configs: found.slice(0, MAX_CONFIGS), skipped: [...skipped, ...found.slice(MAX_CONFIGS)] };
 }
 
 export default defineTool({
@@ -63,7 +93,8 @@ export default defineTool({
       );
     }
 
-    const configs = configsToCheck(app, config);
+    const { configs, skipped } = configsToCheck(app, config);
+    if (configs.length === 0) throw new InputError(`${config} and its references contain no files to check inside the project.`);
     const missing = configs.filter((file) => !existsInApp(app, file));
     if (missing.length > 0) {
       const hint = app.framework === "nuxt" ? " Nuxt generates it: install the packages or run 'nuxt prepare' first." : "";
@@ -83,6 +114,6 @@ export default defineTool({
       findings.push(...found);
     }
     const { warnings: _warnings, ...summary } = summarize(uniqueFindings(findings), limit ?? 100);
-    return textResult(JSON.stringify({ checked: configs, ...summary }, null, 2));
+    return textResult(JSON.stringify({ checked: configs, ...(skipped.length > 0 ? { not_checked: skipped } : {}), ...summary }, null, 2));
   },
 });

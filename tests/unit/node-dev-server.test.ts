@@ -5,7 +5,7 @@ import { installFakeDdev, type FakeDdev } from "./helpers/fake-ddev.js";
 import { connect } from "./helpers/client.js";
 import { makeDdevProject, makeNodeApp, writeFiles } from "./helpers/node-fixture.js";
 import { detectNodeApps, selectNodeApp } from "../../src/node-service.js";
-import { START_SCRIPT, STATUS_SCRIPT, STOP_SCRIPT, devCommand, findDaemon, planDevServer, portOption, portUrl, proposeConfig } from "../../src/node-dev-server.js";
+import { PORT_SCRIPT, START_SCRIPT, STATUS_SCRIPT, STOP_SCRIPT, blockPort, devCommand, findDaemon, planDevServer, portOption, portUrl, proposeConfig } from "../../src/node-dev-server.js";
 import type { DDEVProject } from "../../src/project-service.js";
 
 const extras = (daemon: { name: string; command: string; directory?: string } | null, port?: [string, number, number, number]) =>
@@ -40,6 +40,25 @@ describe("planning", () => {
     ["vite", "node server.js", "npm run dev"],
   ])("%s with '%s' starts as '%s'", (framework, dev, expected) => {
     expect(command({ framework, scripts: { dev } })).toBe(expected);
+  });
+
+  test.each([
+    ["concurrently \"vite\" \"tsc -w\"", "npm run dev"],
+    ["vite & node worker.js", "npm run dev"],
+    ["vite 2>&1 | tee dev.log", "npm run dev"],
+    ["npm run css && NODE_ENV=development vite", "npm run dev -- --host 0.0.0.0 --port 5173 --strictPort"],
+    ["cross-env X='a & b' vite --open", "npm run dev -- --host 0.0.0.0 --port 5173 --strictPort"],
+  ])("options only go to the dev server itself: '%s'", (dev, expected) => {
+    expect(command({ framework: "vite", scripts: { dev } })).toBe(expected);
+    if (expected === "npm run dev") expect(() => command({ framework: "vite", scripts: { dev } }, 4100)).toThrow(/runs several commands/);
+  });
+
+  test("port from vite.config and nuxt.config", () => {
+    const vite = (source: string) => command({ framework: "vite", scripts: { dev: "vite" }, files: { "vite.config.ts": source } });
+    expect(vite("export default { server: { hmr: { port: 443 }, port: 3000 } }")).toMatch(/--port 3000/);
+    expect(vite("export default { server: { // port: 3000\n hmr: { port: 443 } } }")).toMatch(/--port 5173/);
+    expect(command({ framework: "nuxt", scripts: { dev: "nuxt dev" }, files: { "nuxt.config.ts": "export default defineNuxtConfig({ devServer: { port: 3333 } })" } })).toMatch(/--port 3333/);
+    expect(blockPort("server: { port: Number(x) }", "server")).toBeUndefined();
   });
 
   test("a chosen port is used unless the script fixes another one", () => {
@@ -85,6 +104,25 @@ describe("planning", () => {
     expect(portOption("tsup --port 3000x -p4")).toBeUndefined();
   });
 
+  test("port of a daemon that names none: framework config, then the only exposed port", () => {
+    const port = (config: string, files = {}) => planDevServer(make({ framework: "vite", scripts: { dev: "vite" }, files }, config)).port;
+    const daemon = { name: "d", command: "npm run dev" };
+    expect(port(extras(daemon), { "vite.config.ts": "export default { server: { port: 3000 } }" })).toBe(3000);
+    expect(port(extras(daemon, ["frontend", 3000, 80, 443]))).toBe(3000);
+    const two = `${extras(daemon, ["a", 3000, 80, 443])}  - name: b\n    container_port: 8080\n    http_port: 8079\n    https_port: 8080\n`;
+    expect(port(two)).toBe(5173);
+  });
+
+  test("a daemon's script and port cannot be overridden", () => {
+    const app = make({ scripts: { dev: "next dev", other: "next dev" } }, extras({ name: "d", command: "npm run dev -- -p 4001" }));
+    expect(planDevServer(app, { script: "dev", port: 4001 }).port).toBe(4001);
+    expect(() => planDevServer(app, { port: 4000 })).toThrow(/daemon 'd' uses port 4001/);
+    expect(() => planDevServer(app, { script: "other" })).toThrow(/runs the script 'dev'/);
+    const background = planDevServer(app, { script: "other", port: 4000, background: true });
+    expect(background).toMatchObject({ script: "other", port: 4000 });
+    expect(background.daemon).toBeUndefined();
+  });
+
   test("the URL follows the router ports", () => {
     const project = (primary_url: string) => ({ primary_url }) as DDEVProject;
     const ports = [{ containerPort: 3000, httpPort: 80, httpsPort: 443 }, { containerPort: 5173, httpPort: 5172, httpsPort: 5173 }];
@@ -117,6 +155,15 @@ describe("planning", () => {
       const app = make({}, extras({ name: "d", command: "npm run dev" }, ["d", 3000, 80, 443]), "admin");
       expect(() => propose(app)).toThrow(/already belongs to the daemon 'd'/);
       expect(proposeConfig(app, planDevServer(app, { port: 3100 }), "generic").yaml).toMatch(/-p 3100[\s\S]*container_port: 3100/);
+    });
+
+    test.each(["dev", "serve"])("its own daemon for a custom server (script %s) is recognised afterwards", (script) => {
+      const app = make({ scripts: { [script]: "node server.js" } });
+      const yaml = proposeConfig(app, planDevServer(app, { script, port: 4000 }), "generic").yaml ?? "";
+      writeFiles(app.projectRoot, { ".ddev/config.node-dev.yaml": yaml });
+      const plan = planDevServer(app);
+      expect(plan).toMatchObject({ script, port: 4000, daemon: { name: "node-dev" } });
+      expect(proposeConfig(app, plan, "generic").yaml).toBeUndefined();
     });
 
     test("a script name never becomes shell code", () => {
@@ -189,7 +236,7 @@ describe("tool", () => {
 
   test.each([
     ["RUNNING without a listener", status("", 3000, "", "RUNNING"), /nothing listens/],
-    ["not active yet", status("", 3000, "", "ERROR"), /^$/],
+    ["not active yet", status("", 3000, "", "ERROR"), /in the DDEV config but not active yet/],
     ["no such process", status("", 3000, "", "(no"), /not active yet/],
     ["localhost only", status("", 3000, "127.0.0.1:3000 [::1]:3000", "RUNNING"), /only listens on localhost/],
   ])("daemon %s gets a note", async (_name, state, note) => {
@@ -231,8 +278,45 @@ describe("tool", () => {
     expect(json(result.text)).toMatchObject({ running: true, managed_by: "background process 42", port: 4100 });
     const start = work().find((c) => c.args.includes(START_SCRIPT));
     expect(start?.args.slice(start.args.indexOf("bash"))).toEqual([
-      "bash", "-c", START_SCRIPT, "ddev-mcp", expect.stringMatching(/^\/tmp\/ddev-mcp-dev-[0-9a-f]{12}$/), "4100", "60", "npm", "run", "dev", "--", "-H", "0.0.0.0", "-p", "4100",
+      "bash", "-c", START_SCRIPT, "ddev-mcp", expect.stringMatching(/^\/tmp\/ddev-mcp-dev-[0-9a-f]{12}$/), "4100", "60", "dev", "npm", "run", "dev", "--", "-H", "0.0.0.0", "-p", "4100",
     ]);
+  });
+
+  describe("restart of a background process", () => {
+    const running = (script = "dev", daemon?: string) => {
+      const answer = status("42", 4100, "0.0.0.0:4100", daemon);
+      return { ...answer, stdout: `${answer.stdout}script=${script}\n` };
+    };
+    const started = { match: START_SCRIPT, stdout: "outcome=started\n" };
+    const restart = (args = {}) => write.call("ddev_node_dev_server", { ...P, action: "restart", ...args });
+    const startArgs = () => {
+      const args = work().find((c) => c.args.includes(START_SCRIPT))?.args ?? [];
+      return args.slice(args.indexOf("ddev-mcp") + 2);
+    };
+    const stopped = () => work().some((c) => c.args.includes(STOP_SCRIPT));
+
+    test("keeps its port and script", async () => {
+      answer(running(), started);
+      expect((await restart()).isError).toBe(false);
+      expect(stopped()).toBe(true);
+      expect(startArgs()).toEqual(["4100", "60", "dev", "npm", "run", "dev", "--", "-H", "0.0.0.0", "-p", "4100"]);
+    });
+
+    test("stays a background process while a configured daemon is not active", async () => {
+      makeDdevProject(fake.dir, DAEMON);
+      answer(running("dev", "ERROR"), started);
+      expect((await restart()).isError).toBe(false);
+      expect(startArgs()[0]).toBe("4100");
+      expect(work().some((c) => c.args.includes("supervisorctl"))).toBe(false);
+    });
+
+    test("is not stopped if the new port is taken or the script is gone", async () => {
+      answer(running(), { match: PORT_SCRIPT, stdout: "addresses=0.0.0.0:4200 \n" });
+      expect((await restart({ port: 4200 })).text).toMatch(/Port 4200 is already in use.*not restarted/);
+      answer(running("gone"));
+      expect((await restart()).text).toMatch(/No script 'gone'/);
+      expect(stopped()).toBe(false);
+    });
   });
 
   test.each([

@@ -6,6 +6,7 @@ import {
   devServerStatus,
   planDevServer,
   proposeConfig,
+  restartDevServer,
   startDevServer,
   stopDevServer,
   writeConfig,
@@ -19,7 +20,7 @@ export default defineTool({
   inputSchema: {
     action: z.enum(["status", "start", "stop", "restart", "configure"]).optional().describe("Default: status"),
     script: z.string().min(1).max(200).optional().describe("package.json script that starts the dev server (default: dev)"),
-    port: z.number().int().min(1024).max(65535).optional().describe("Port in the container (default: from the config or script, else 3000, Vite 5173)"),
+    port: z.number().int().min(1024).max(65535).optional().describe("Port in the container (default: from the config or script, else 3000, Vite 5173; restart keeps the current one). A DDEV daemon has its port from the config"),
     write: z.boolean().optional().describe(`configure only: write .ddev/${DEV_CONFIG_FILE} instead of just showing it`),
     app_dir: appDirField,
     project_name: projectNameField,
@@ -45,8 +46,7 @@ export default defineTool({
       writeConfig(app, yaml);
       return textResult(`Wrote .ddev/${DEV_CONFIG_FILE}. Restart the project (ddev_restart_project) to activate it.\n\n${yaml}`);
     }
-    if (action === "restart") await stopDevServer(app, plan);
-    const run = { status: devServerStatus, start: startDevServer, restart: startDevServer, stop: stopDevServer }[action];
-    return textResult(JSON.stringify(await run(app, plan), null, 2));
+    const run = { status: devServerStatus, start: startDevServer, restart: restartDevServer, stop: stopDevServer }[action];
+    return textResult(JSON.stringify(await run(app, plan, { script, port }), null, 2));
   },
 });

@@ -110,7 +110,9 @@ from the `packageManager` field or the lockfile. Everything runs in the web cont
 
 **Dev server:** if `.ddev/config.yaml` (or a `config.*.yaml`) runs it as a daemon (`web_extra_daemons`),
 `ddev_node_dev_server` starts and stops that daemon. Otherwise it starts a background process in the container, which
-ends with the next stop or restart of the project. A DDEV URL needs an entry in `web_extra_exposed_ports`:
+ends with the next stop or restart of the project; `restart` keeps its script and port. Script and port of a daemon come
+from the DDEV config and cannot be overridden in a call. If the dev script runs several commands (`concurrently`, `&`),
+it is started unchanged, so it must set host and port itself. A DDEV URL needs an entry in `web_extra_exposed_ports`:
 `action: "configure"` shows a config with daemon and port, and with `write: true` writes it to
 `.ddev/config.node-dev.yaml` (never into your own files; restart the project afterwards). The project's main URL is only
 suggested with `webserver_type: generic`, because otherwise the container's web server claims it too. The app itself
@@ -196,7 +198,7 @@ Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_c
 - `ddev_node_lint`, `ddev_node_typecheck` and `ddev_node_outdated` run the project's own tools in the container, also in
   read mode. ESLint executes the project's config and plugins. They never run `package.json` scripts, never pass
   `--fix`, and the type check keeps its build info outside the project.
-- `ddev_node_add` only takes registry names with an optional version, no URLs, Git or file references. Installing runs
+- `ddev_node_add` only takes registry names with an optional version, no URLs, Git, file or archive (`.tgz`) references. Installing runs
   the packages' install scripts in the container, unless the package manager blocks them.
 - Commands have a time limit inside the container, so a script that hangs does not keep running.
 - A stopped project is not started as a side effect; the tools that need the container say so instead.

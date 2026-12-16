@@ -179,6 +179,21 @@ describe("typecheck", () => {
     rmSync(join(fake.dir, "server"), { recursive: true });
   });
 
+  test("references are followed at any depth, cycles included; what is left out is named", async () => {
+    const solution = (...paths: string[]) => JSON.stringify({ files: [], include: [], references: paths.map((path) => ({ path })) });
+    const libs = Array.from({ length: 11 }, (_, i) => `./lib${i}.json`);
+    const refs = Object.fromEntries(libs.map((path) => [`refs/pkg/${path.slice(2)}`, "{}"]));
+    app({
+      installed: { typescript: "5.9.3" },
+      files: { "tsconfig.json": solution("./refs", "../../outside"), "refs/tsconfig.json": solution("./pkg", ".."), "refs/pkg/tsconfig.json": solution(...libs), ...refs },
+    });
+    answer({ match: "refs/pkg/lib3.json", stdout: ERROR, exit: 2 }, { match: "tsc" });
+    const result = json((await read.call("ddev_node_typecheck", P)).text);
+    expect(result).toMatchObject({ errors: 1, not_checked: ["../../outside/tsconfig.json", "refs/pkg/lib10.json"] });
+    expect(result.checked).toHaveLength(10);
+    rmSync(join(fake.dir, "refs"), { recursive: true });
+  });
+
   test("Nuxt before 'nuxt prepare', and Vue without vue-tsc, get a hint", async () => {
     app({ framework: "nuxt", installed: { "vue-tsc": "3.0.0" }, files: { "tsconfig.json": '{"files":[],"references":[{"path":"./.nuxt/tsconfig.app.json"}]}' } });
     expect((await read.call("ddev_node_typecheck", P)).text).toMatch(/\.nuxt\/tsconfig\.app\.json does not exist.*nuxt prepare/);
@@ -238,6 +253,9 @@ describe("write tools", () => {
     const slow = await write.call("ddev_node_run_script", { ...P, script: "test", timeout_seconds: 5 });
     expect(slow.text).toMatch(/did not finish within 5 s and was stopped\.\n\nstill running$/);
     expect(work()[1].args.slice(5, 9)).toEqual(["timeout", "-k", "10", "5"]);
+    answer({ match: "run test", exit: 137 });
+    const killed = await write.call("ddev_node_run_script", { ...P, script: "test" });
+    expect(killed.text).toMatch(/was killed after [\d.]+ s \(SIGKILL\).*out of memory/);
   });
 
   test("build succeeds or returns the end of the output", async () => {
@@ -260,7 +278,7 @@ describe("write tools", () => {
     expect(work().map((c) => c.args)).toEqual([exec(900, ...normal), exec(900, ...frozen), exec(600, ...add, "zod", "@nuxt/image@^1.2.0")]);
   });
 
-  test.each(["--global", "-g", "../evil", "/etc", "git+https://x/y.git", "file:../x", "user/repo", "a b", "x@npm:y", "$(id)", "", "@scope"])("add refuses %j", async (spec) => {
+  test.each(["--global", "-g", "../evil", "/etc", "git+https://x/y.git", "file:../x", "user/repo", "a b", "x@npm:y", "evil.tgz", "zod@evil.tgz", "zod@x.tar.gz", "$(id)", "", "@scope"])("add refuses %j", async (spec) => {
     const result = await write.call("ddev_node_add", { ...P, packages: ["zod", spec] });
     expect(result.isError).toBe(true);
     expect(work()).toEqual([]);
