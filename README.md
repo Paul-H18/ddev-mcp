@@ -131,7 +131,7 @@ Tools whose effect depends on their arguments (`ddev_db_query`, `ddev_composer_c
   `db:wi`) and refuses `tinker` and commands that never end (`serve`, `queue:work`, …).
 - `ddev_laravel_config`, `ddev_laravel_failed_jobs`, `ddev_laravel_telescope` and `ddev_laravel_log` mask
   recognisable secrets (values under keys like `password`, `token`, `key`, `secret`; URL credentials, bearer tokens,
-  `token=…` pairs, Slack webhooks) at every level. This is best effort: free text such as SQL or mail bodies may
+  `token=…` pairs, Slack webhooks, bcrypt and argon2 hashes) at every level. This is best effort: free text such as SQL or mail bodies may
   still contain sensitive data.
 - `ddev_laravel_tinker` and `ddev_laravel_test` run any code at write level. That code can also drop tables or
   reset the database (for example tests with `RefreshDatabase`); no safety snapshot is taken for it.

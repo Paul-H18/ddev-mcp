@@ -9,7 +9,7 @@ export const MASK = "********";
 const SECRET_KEY =
   /pass(word|wd|phrase)?$|^pwd$|secret|token|keys?$|credential|private|salt|dsn|^authorization$|cookie|webhook|signature/i;
 
-/** Secrets inside strings: URL credentials, bearer tokens, key=value pairs, Slack webhooks. */
+/** Secrets inside strings: URL credentials, bearer tokens, key=value pairs, Slack webhooks, password hashes. */
 const STRING_SECRETS: [RegExp, string][] = [
   [/\b([a-z][a-z0-9+.-]*:\/\/)([^:@/\s]*):([^@/\s]+)@/gi, `$1$2:${MASK}@`],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, `$1 ${MASK}`],
@@ -18,6 +18,9 @@ const STRING_SECRETS: [RegExp, string][] = [
     `$1$2${MASK}`,
   ],
   [/(hooks\.slack\.com\/services\/)[A-Za-z0-9/]+/g, `$1${MASK}`],
+  // bcrypt and argon2 hashes; "/" may arrive JSON-escaped as "\/".
+  [/\$2[abxy]\$\d{2}\$(?:\\?[./A-Za-z0-9]){20,53}/g, MASK],
+  [/\$argon2(?:id|i|d)\$(?:v=\d+\$)?[mtp]=\d+(?:,[mtp]=\d+)*(?:\$(?:\\?[A-Za-z0-9+/])+){1,2}/g, MASK],
 ];
 
 /** Mask secrets that appear inside a string. */

@@ -25,10 +25,16 @@ export interface LogGroup {
 }
 
 const HEADER = /^\[(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:?\d{2}|Z)?)\] ([\w.-]+)\.([A-Za-z]+): ?(.*)$/;
-/** `[object] (RuntimeException(code: 0): boom at /var/www/html/x.php:12)` in the context of a log line. */
-const EXCEPTION = /\[object\] \(([\w\\]{1,300})\(code: [^)]{0,40}\): ([^\n]{0,4000}?) at ([^\n]{1,1000}?:\d+)\)/;
-/** Regexes only see this much of an entry, so a huge entry cannot stall the server. */
+/** Start of `[object] (RuntimeException(code: 0): boom at /var/www/html/x.php:12)` in the context of a log line. */
+const EXCEPTION_START = /\[object\] \(([\w\\]{1,300})\(code: [^)]{0,40}\): /y;
+/** The last ` at <file>:<line>)`; only run on the end of the exception text. */
+const EXCEPTION_LOCATION = /^([\s\S]*) at ([^\n]{1,1000}?:\d+)\)/;
+const LOCATION_SCAN = 1_200;
+const CONTEXT_KEY = '"exception":"[object] (';
+/** Masking only sees this much of a text, so a huge entry cannot stall the server. */
 const MAX_SCAN = 20_000;
+/** Longer messages (e.g. SQL errors with all bindings) are cut in the output. */
+export const MAX_MESSAGE = 2_000;
 const FRAME = /^#\d+ /;
 export const MAX_FRAMES = 15;
 
@@ -37,38 +43,67 @@ function unescapeJson(text: string): string {
   return text.replace(/\\(["\\/])/g, "$1");
 }
 
+function maskLong(text: string): string {
+  return maskString(text.slice(0, MAX_SCAN));
+}
+
+/** Cut a (masked) message for the output. */
+function shorten(text: string): string {
+  return text.length > MAX_MESSAGE ? `${text.slice(0, MAX_MESSAGE)}… [truncated]` : text;
+}
+
+/** The exception in an entry's context, however long its message is. */
+function findException(full: string): LogEntry["exception"] {
+  const start = full.indexOf("[object] (", Math.max(full.indexOf(CONTEXT_KEY), 0));
+  if (start < 0) return undefined;
+  EXCEPTION_START.lastIndex = start;
+  const head = EXCEPTION_START.exec(full);
+  if (!head) return undefined;
+
+  const body = full.slice(start + head[0].length);
+  const end = body.search(/\n\[(?:stacktrace|previous exception)\]/);
+  const text = end >= 0 ? body.slice(0, end) : body;
+  const tailStart = Math.max(0, text.length - LOCATION_SCAN);
+  const tail = EXCEPTION_LOCATION.exec(text.slice(tailStart));
+  const message = tail ? text.slice(0, tailStart + tail[1].length) : text;
+  return {
+    class: unescapeJson(head[1]),
+    message: maskLong(unescapeJson(message.slice(0, MAX_SCAN).trim())),
+    ...(tail ? { location: unescapeJson(tail[2]) } : {}),
+  };
+}
+
+/** The log message without the JSON context that repeats the exception. */
+function withoutExceptionContext(header: string): string {
+  const key = header.indexOf(CONTEXT_KEY);
+  const context = key >= 0 ? header.lastIndexOf('{"', key) : -1;
+  return context >= 0 ? header.slice(0, context) : header;
+}
+
 /**
  * Split a Laravel log into entries. Lines before the first entry header (a
  * cut-off start) are dropped; continuation lines belong to the entry above.
  */
 export function parseLaravelLog(text: string): LogEntry[] {
   const entries: LogEntry[] = [];
-  let current: (LogEntry & { rest: string[] }) | undefined;
+  let current: { time: string; env: string; level: string; header: string; rest: string[] } | undefined;
   const finish = () => {
     if (!current) return;
-    const { rest, ...entry } = current;
-    const full = [entry.message, ...rest].join("\n").slice(0, MAX_SCAN);
-    const exception = EXCEPTION.exec(full);
-    if (exception) {
-      const message = maskString(unescapeJson(exception[2].trim()));
-      entry.exception = { class: unescapeJson(exception[1]), message, location: unescapeJson(exception[3]) };
-      // The message itself repeats the exception text followed by its JSON context.
-      const context = entry.message.indexOf('{"exception":');
-      entry.message = (context >= 0 ? entry.message.slice(0, context) : entry.message).trim() || message;
-    }
-    entry.stack = rest
+    const { header, rest, ...meta } = current;
+    const exception = findException([header, ...rest].join("\n"));
+    const message = exception ? maskLong(withoutExceptionContext(header)).trim() || exception.message : maskLong(header);
+    const stack = rest
       .filter((line) => FRAME.test(line))
       .slice(0, MAX_FRAMES)
       .map(unescapeJson);
-    entries.push(entry);
+    entries.push({ ...meta, message, ...(exception ? { exception } : {}), stack });
   };
 
   for (const line of text.split(/\r?\n/)) {
     const header = HEADER.exec(line);
     if (header) {
       finish();
-      const message = maskString(header[4].slice(0, MAX_SCAN));
-      current = { time: header[1], env: header[2], level: header[3].toLowerCase(), message, stack: [], rest: [] };
+      current = { time: header[1], env: header[2], level: header[3].toLowerCase(), header: header[4], rest: [] };
     } else if (current) {
       current.rest.push(line);
     }
@@ -102,8 +137,8 @@ export function groupEntries(entries: LogEntry[], options: { level?: LogLevel; l
     } else {
       groups.set(key, {
         level: entry.level,
-        message: entry.message,
-        exception: entry.exception,
+        message: shorten(entry.message),
+        exception: entry.exception && { ...entry.exception, message: shorten(entry.exception.message) },
         count: 1,
         first_seen: entry.time,
         last_seen: entry.time,

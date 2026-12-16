@@ -1,4 +1,4 @@
-import { groupEntries, parseLaravelLog } from "../../src/laravel-log.js";
+import { MAX_MESSAGE, groupEntries, parseLaravelLog } from "../../src/laravel-log.js";
 
 const LOG = String.raw`ending of a cut-off entry
 #9 {main}
@@ -88,4 +88,47 @@ test("a huge hostile entry is parsed quickly", () => {
 test("secrets in log messages are masked", () => {
   const [entry] = parseLaravelLog("[2026-12-16 10:00:00] local.INFO: login password=hunter2 Bearer abcdefghijkl");
   expect(entry.message).toBe("login password=******** Bearer ********");
+});
+
+/** A failed bulk insert as Laravel logs it: the SQL is in the message and again in the exception. */
+function sqlError(rows: number, context = ""): string {
+  const hash = `$2y$12$${"a".repeat(53)}`;
+  const values = Array.from({ length: rows }, (_, i) => `(Last ${i}, ${hash}, look at x:${i})`).join(", ");
+  const sql = `SQLSTATE[HY000]: no default value (SQL: insert into users values ${values})`;
+  return `[2026-12-16 10:00:00] local.ERROR: ${sql} {${context}"exception":"[object] (Illuminate\\\\Database\\\\QueryException(code: HY000): ${sql} at /var/www/html/Connection.php:856)\n[stacktrace]\n#0 {main}\n"}`;
+}
+
+test.each([100, 2_000])("a very long exception (%i rows) is recognised, cut and masked", (rows) => {
+  const [group] = groupEntries(parseLaravelLog(sqlError(rows)));
+  expect(group.exception).toMatchObject({
+    class: String.raw`Illuminate\Database\QueryException`,
+    location: "/var/www/html/Connection.php:856",
+  });
+  for (const message of [group.message, group.exception?.message ?? ""]) {
+    expect(message).toMatch(/^SQLSTATE\[HY000\]: no default value/);
+    expect(message).toMatch(/… \[truncated\]$/);
+    expect(message.length).toBeLessThan(MAX_MESSAGE + 20);
+    expect(message).not.toContain("$2y$");
+    expect(message).not.toContain('"exception"');
+  }
+  expect(group.stack).toEqual(["#0 {main}"]);
+});
+
+test("other context before the exception is dropped with it", () => {
+  const [entry] = parseLaravelLog(sqlError(1, '"userId":1,'));
+  expect(entry.exception).toBeDefined();
+  expect(entry.message).toBe(entry.exception?.message);
+});
+
+test("an exception message may span lines", () => {
+  const [entry] = parseLaravelLog(
+    `[2026-12-16 10:00:00] local.ERROR: one\ntwo {"exception":"[object] (E(code: 0): one\ntwo at /a.php:1)\n[stacktrace]\n#0 {main}\n"}`
+  );
+  expect(entry.message).toBe("one");
+  expect(entry.exception).toEqual({ class: "E", message: "one\ntwo", location: "/a.php:1" });
+});
+
+test("long messages that differ only after the cut stay separate groups", () => {
+  const line = (end: string) => `[2026-12-16 10:00:00] local.ERROR: ${"x".repeat(MAX_MESSAGE)}${end}`;
+  expect(groupEntries(parseLaravelLog(`${line("a")}\n${line("b")}`))).toHaveLength(2);
 });

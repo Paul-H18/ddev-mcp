@@ -61,3 +61,13 @@ test("camelCase keys, webhooks and secrets inside strings are masked", () => {
     header: `Authorization: Bearer ${MASK}`,
   });
 });
+
+test("password hashes inside strings are masked", () => {
+  const bcrypt = `$2y$12$${"aB3./".repeat(10)}xyz`;
+  const argon = "$argon2id$v=19$m=65536,t=4,p=1$c29tZXNhbHQ$aGFzaC9oYXNoK2hhc2g";
+  expect(maskSecrets(`values (Ann, ${bcrypt}, 2026), (Bob, ${argon}, 2026)`)).toBe(
+    `values (Ann, ${MASK}, 2026), (Bob, ${MASK}, 2026)`
+  );
+  expect(maskSecrets(bcrypt.split("/").join("\\/"))).toBe(MASK);
+  expect(maskSecrets("costs $2 and $20")).toBe("costs $2 and $20");
+});
