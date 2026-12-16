@@ -1,8 +1,11 @@
 import { z } from "zod";
-import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/server";
 import type { AccessLevel } from "./access-policy.js";
 import type { ProjectTarget } from "./ddev-command.js";
 import type { LaravelInfo } from "./laravel-service.js";
+import { UI_DATA_KEY, type UiView } from "./ui-contract.js";
+
+export { UI_DATA_KEY };
 
 export interface ServerConfig {
   defaultProjectName?: string;
@@ -10,6 +13,8 @@ export interface ServerConfig {
   /** Includes write access. */
   allowDestructiveOperations?: boolean;
   allowedCommands?: string[];
+  /** Folder with the built MCP Apps views (dist/ui). Without it no UI is offered. */
+  uiDir?: string;
 }
 
 /** What a tool handler gets besides its arguments. */
@@ -38,6 +43,8 @@ export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
   annotations(level: AccessLevel): ToolAnnotations;
   /** Only offered (and callable) in projects that meet this requirement. */
   requires?: ToolRequirement;
+  /** MCP Apps view shown with the result in clients that support it; the text result stays the same. */
+  ui?: UiView;
   // Method syntax on purpose: lets specific tools be stored as ToolDefinition<ZodRawShape>.
   handler(args: z.infer<z.ZodObject<Shape>>, context: ToolContext): Promise<CallToolResult>;
 }
@@ -92,6 +99,11 @@ export function laravelOf(context: ToolContext): LaravelInfo {
 
 export function textResult(text: string): CallToolResult {
   return { content: [{ type: "text", text }] };
+}
+
+/** Attach data for the tool's UI. The text content stays exactly as it is. */
+export function withUiData(result: CallToolResult, data: Record<string, unknown>): CallToolResult {
+  return { ...result, _meta: { ...result._meta, [UI_DATA_KEY]: data } };
 }
 
 export function errorResult(error: unknown): CallToolResult {

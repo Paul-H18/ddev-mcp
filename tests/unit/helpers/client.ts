@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ListRootsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport, ProtocolError, type CallToolResult } from "@modelcontextprotocol/server";
 import { DDEVMCPServer, type ServerConfig } from "../../../src/ddev-mcp-server.js";
 import type { ToolDefinition } from "../../../src/mcp-helpers.js";
 
@@ -25,7 +24,7 @@ export async function connect(config: ServerConfig = {}, options: ConnectOptions
   );
   let roots = options.roots ?? [];
   if (options.roots) {
-    client.setRequestHandler(ListRootsRequestSchema, () => ({
+    client.setRequestHandler("roots/list", () => ({
       roots: roots.map((uri) => ({ uri })),
     }));
   }
@@ -38,9 +37,16 @@ export async function connect(config: ServerConfig = {}, options: ConnectOptions
     client,
     server,
     async call(name: string, args: Record<string, unknown> = {}) {
-      const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      let result: CallToolResult;
+      try {
+        result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      } catch (error) {
+        // SDK 2: unknown or disabled tools are a protocol error, not an isError result.
+        if (error instanceof ProtocolError) return { isError: true, text: error.message, meta: undefined };
+        throw error;
+      }
       const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
-      return { isError: result.isError === true, text };
+      return { isError: result.isError === true, text, meta: result._meta };
     },
     /** Change the roots and tell the server, like a client whose workspace changed. */
     async setRoots(uris: string[]) {

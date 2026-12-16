@@ -101,6 +101,27 @@ that its target project is a Laravel app. Artisan runs in the web container (`dd
 - `ddev://current` - Current project context and server configuration
 - `ddev://config` - Current project DDEV configuration
 - `ddev://project/{name}/config` - DDEV configuration of a project by name (in single project mode only that project)
+- `ui://ddev/status.html`, `ui://ddev/event.html`, `ui://ddev/table.html` - MCP Apps views (see below)
+
+### UI in Claude Desktop
+
+Clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) (Claude Desktop chat) show a small
+card next to some results, so you can see at a glance that ddev-mcp was used and what it returned. Every card has
+the "via ddev-mcp" mark in its header and follows the host's light or dark theme.
+
+| View | Tools |
+|---|---|
+| Status card: projects with status dot, services, clickable URLs, **Refresh** | `ddev_project_status`, `ddev_list_projects` |
+| Event card: started/stopped/restarted, time, duration, result, URL | `ddev_start_project`, `ddev_stop_project`, `ddev_restart_project` |
+| Filterable table: text search, method/status/level filters, collapsible stack traces | `ddev_laravel_routes`, `ddev_laravel_migrations_status`, `ddev_laravel_log`, `ddev_laravel_failed_jobs`, `ddev_describe_services`, `ddev_snapshot_list` |
+
+- The text result is unchanged. Clients without MCP Apps (Claude Code CLI, Cursor, …) see exactly what they saw
+  before; the card's data travels in the result's `_meta` and is not shown to the model.
+- A view may only call read tools itself (Refresh). Start, stop and every other write stays with the model and the
+  access level you configured. URLs open through the host, only `http(s)` links are clickable.
+- Each view is one self-contained HTML file (CSS, JS and SVG inline, no external requests), built by
+  `npm run build` into `dist/ui/`. Data from DDEV and Laravel is inserted as text only, never as HTML.
+- Whether Claude Desktop's Code tab or Claude Code show MCP Apps is not verified; the reference is the Desktop chat.
 
 ## Security Features
 
@@ -551,7 +572,8 @@ ddev list --json-output
 
 ```bash
 npm run dev         # Run with ts-node
-npm run build       # Build TypeScript
+npm run build       # Build the UI views (dist/ui/*.html) and TypeScript
+npm run build:ui    # Build only the UI views
 npm run start       # Run built version
 ```
 
@@ -569,7 +591,7 @@ npm run lint:check  # Run ESLint with strict checking (CI)
 npm test                  # Unit tests (fast, no DDEV needed; also run in CI)
 npm run test:watch        # Unit tests in watch mode
 npm run test:integration  # Integration tests against real DDEV projects (slow, run locally)
-npm run typecheck         # TypeScript type check without emitting
+npm run typecheck         # TypeScript type check of the server and the UI views, without emitting
 
 shellcheck -x install/*.sh tests/install/*.sh   # lint the install scripts (also run in CI)
 bash tests/install/smoke.sh  # install + update in a throwaway HOME (Linux, committed state only)

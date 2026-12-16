@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fileURLToPath } from "node:url";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { DDEVMCPServer } from "./ddev-mcp-server.js";
@@ -43,6 +44,8 @@ async function main() {
     allowWriteOperations: argv.allowWrite,
     allowDestructiveOperations: argv.allowDestructive,
     allowedCommands: argv.allowedCommands?.split(",").map((cmd) => cmd.trim()),
+    // Built next to this file by `npm run build` (MCP Apps views for Claude Desktop).
+    uiDir: fileURLToPath(new URL("./ui/", import.meta.url)),
   };
 
   const server = new DDEVMCPServer(config);

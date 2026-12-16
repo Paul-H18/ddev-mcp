@@ -1,8 +1,8 @@
 import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult, withUiData } from "../mcp-helpers.js";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { LOG_LEVELS, groupEntries, parseLaravelLog, type LogLevel } from "../laravel-log.js";
 import type { LaravelInfo } from "../laravel-service.js";
 import { resolveInsideProject } from "../project-paths.js";
@@ -37,6 +37,7 @@ export default defineTool({
   access: "read",
   requires: LARAVEL,
   annotations: () => READ_ONLY,
+  ui: "table",
   handler({ file, level, limit }, context) {
     return Promise.resolve(readLog(laravelOf(context), file, level, limit));
   },
@@ -66,11 +67,6 @@ function readLog(info: LaravelInfo, file?: string, level?: LogLevel, limit?: num
   const { text, cut } = readTail(path, MAX_BYTES);
   const entries = parseLaravelLog(text);
   const groups = groupEntries(entries, { level, limit });
-  return textResult(
-    JSON.stringify(
-      { file: `storage/logs/${name}`, entries_read: entries.length, only_last_2_mib: cut, groups },
-      null,
-      2
-    )
-  );
+  const result = { file: `storage/logs/${name}`, entries_read: entries.length, only_last_2_mib: cut, groups };
+  return withUiData(textResult(JSON.stringify(result, null, 2)), { kind: "log", data: result });
 }

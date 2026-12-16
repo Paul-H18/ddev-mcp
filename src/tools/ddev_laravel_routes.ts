@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
+import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult, withUiData } from "../mcp-helpers.js";
 import { DdevCommandError } from "../ddev-command.js";
 import { parseArtisanJson, runArtisan } from "../laravel-service.js";
 
@@ -21,6 +21,7 @@ export default defineTool({
   access: "read",
   requires: LARAVEL,
   annotations: () => READ_ONLY,
+  ui: "table",
   async handler({ path, method, name, except_vendor }, context) {
     const args = ["route:list", "--json"];
     if (path) args.push(`--path=${path}`);
@@ -36,6 +37,7 @@ export default defineTool({
       else throw error;
     }
     const list = Array.isArray(routes) ? routes : [];
-    return textResult(JSON.stringify({ count: list.length, routes: list }, null, 2));
+    const result = { count: list.length, routes: list };
+    return withUiData(textResult(JSON.stringify(result, null, 2)), { kind: "routes", data: result });
   },
 });

@@ -8,7 +8,13 @@ module.exports = {
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
+  // ext-apps ships ESM only; compile it to CommonJS like our own sources.
+  transformIgnorePatterns: ['/node_modules/(?!@modelcontextprotocol/ext-apps/)'],
   transform: {
+    '^.+/node_modules/@modelcontextprotocol/ext-apps/.+\\.js$': ['ts-jest', {
+      diagnostics: false,
+      tsconfig: { allowJs: true, module: 'commonjs', target: 'es2022' },
+    }],
     '^.+\\.ts$': ['ts-jest', {
       // 151002: hybrid module kind hint; we want full type checking anyway.
       diagnostics: { ignoreCodes: [151002] },
@@ -16,7 +22,7 @@ module.exports = {
         module: 'node16',
         target: 'es2022',
         moduleResolution: 'node16',
-        lib: ['es2022']
+        lib: ['es2022', 'dom', 'dom.iterable']
       }
     }]
   },

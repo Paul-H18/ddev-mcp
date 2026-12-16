@@ -1,4 +1,4 @@
-import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
+import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult, withUiData } from "../mcp-helpers.js";
 import { parseArtisanJson, runArtisan } from "../laravel-service.js";
 import { maskSecrets } from "../secret-mask.js";
 
@@ -11,9 +11,11 @@ export default defineTool({
   access: "read",
   requires: LARAVEL,
   annotations: () => READ_ONLY,
+  ui: "table",
   async handler(_args, context) {
     const data = parseArtisanJson(await runArtisan(context.project, laravelOf(context), ["queue:failed", "--json"]));
     const jobs = Array.isArray(data) ? data : [];
-    return textResult(JSON.stringify({ count: jobs.length, jobs: maskSecrets(jobs) }, null, 2));
+    const result = { count: jobs.length, jobs: maskSecrets(jobs) };
+    return withUiData(textResult(JSON.stringify(result, null, 2)), { kind: "failed_jobs", data: result });
   },
 });

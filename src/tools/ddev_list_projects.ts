@@ -1,4 +1,4 @@
-import { READ_ONLY, defineTool, textResult } from "../mcp-helpers.js";
+import { READ_ONLY, defineTool, textResult, withUiData } from "../mcp-helpers.js";
 import { listProjects } from "../project-service.js";
 
 export default defineTool({
@@ -7,6 +7,7 @@ export default defineTool({
   inputSchema: {},
   access: "read",
   annotations: () => READ_ONLY,
+  ui: "status",
   async handler() {
     const projects = await listProjects();
     const projectList = projects
@@ -18,6 +19,9 @@ export default defineTool({
           `  URLs: ${p.primary_url || "N/A"}\n`
       )
       .join("\n");
-    return textResult(`Found ${projects.length} DDEV projects:\n\n${projectList}`);
+    return withUiData(textResult(`Found ${projects.length} DDEV projects:\n\n${projectList}`), {
+      kind: "projects",
+      data: projects,
+    });
   },
 });

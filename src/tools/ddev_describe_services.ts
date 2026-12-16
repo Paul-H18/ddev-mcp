@@ -1,4 +1,4 @@
-import { READ_ONLY, defineTool, projectNameField, textResult } from "../mcp-helpers.js";
+import { READ_ONLY, defineTool, projectNameField, textResult, withUiData } from "../mcp-helpers.js";
 import { getProjectStatus } from "../project-service.js";
 
 interface RawService {
@@ -19,6 +19,7 @@ export default defineTool({
   },
   access: "read",
   annotations: () => READ_ONLY,
+  ui: "table",
   async handler(_args, { project }) {
     const status = await getProjectStatus(project);
     if (!status) {
@@ -38,6 +39,6 @@ export default defineTool({
       services,
       mailpit_url: status.mailpit_https_url ?? status.mailpit_url,
     };
-    return textResult(JSON.stringify(result, null, 2));
+    return withUiData(textResult(JSON.stringify(result, null, 2)), { kind: "services", data: result });
   },
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult } from "../mcp-helpers.js";
+import { LARAVEL, READ_ONLY, defineTool, laravelOf, projectNameField, textResult, withUiData } from "../mcp-helpers.js";
 import { runArtisan } from "../laravel-service.js";
 
 export interface MigrationStatus {
@@ -34,6 +34,7 @@ export default defineTool({
   access: "read",
   requires: LARAVEL,
   annotations: () => READ_ONLY,
+  ui: "table",
   async handler({ pending_only, database }, context) {
     const args = ["migrate:status"];
     if (database) args.push(`--database=${database}`);
@@ -44,6 +45,7 @@ export default defineTool({
     }
     const pending = all.filter((m) => m.status === "Pending").length;
     const migrations = pending_only ? all.filter((m) => m.status === "Pending") : all;
-    return textResult(JSON.stringify({ ran: all.length - pending, pending, migrations }, null, 2));
+    const result = { ran: all.length - pending, pending, migrations };
+    return withUiData(textResult(JSON.stringify(result, null, 2)), { kind: "migrations", data: result });
   },
 });

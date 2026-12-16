@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { McpServer, ResourceTemplate, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { McpServer, ResourceTemplate, type CallToolResult, type RegisteredTool, type Transport } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { tools as defaultTools } from "./tools/index.js";
 import { getProjectStatus, listProjects, projectRoot } from "./project-service.js";
 import { targetCwd, type ProjectTarget } from "./ddev-command.js";
-import { errorResult, type ServerConfig, type ToolDefinition } from "./mcp-helpers.js";
+import { UI_DATA_KEY, errorResult, type ServerConfig, type ToolDefinition } from "./mcp-helpers.js";
+import { UI_VIEWS, readUiHtml, type UiView } from "./ui-resources.js";
 import { InputError, assertProjectName } from "./validation.js";
 import { accessLevelFromFlags, allows, type AccessLevel } from "./access-policy.js";
 import { ddevRootsFromUris, findDdevRoot } from "./project-roots.js";
@@ -46,7 +46,7 @@ export class DDEVMCPServer {
       allowDestructive: config.allowDestructiveOperations,
     });
     this.server = new McpServer({ name: "ddev-mcp", version: VERSION });
-    this.server.server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
+    this.server.server.setNotificationHandler("notifications/roots/list_changed", () => {
       this.rootsCache = undefined;
       this.refreshFrameworkTools();
     });
@@ -60,6 +60,7 @@ export class DDEVMCPServer {
       this.registerTool(tool);
     }
     this.registerResources();
+    if (this.config.uiDir) this.registerUiResources(this.config.uiDir);
     this.refreshFrameworkTools();
   }
 
@@ -175,32 +176,76 @@ export class DDEVMCPServer {
       Object.entries(tool.inputSchema).filter(([key]) => !(this.config.defaultProjectName && key === "project_name"))
     );
 
-    const handle = this.server.registerTool(
-      tool.name,
-      {
-        description: tool.description,
-        // Strict: unknown fields (e.g. project_name in single-project mode) are rejected.
-        inputSchema: z.object(shape).strict(),
-        annotations: tool.annotations(this.accessLevel),
-      },
-      async (args: Record<string, unknown>) => {
-        try {
-          const project = await this.resolveTarget(args.project_name as string | undefined);
-          // The tool list follows the workspace, but project_name can point elsewhere.
-          const laravel = tool.requires ? await laravelForTarget(project, tool.requires.package) : undefined;
-          return await tool.handler(args, { accessLevel: this.accessLevel, project, laravel });
-        } catch (error) {
-          return errorResult(error);
-        } finally {
-          // A write may have turned a project into a Laravel app or added a package
-          // (composer require, create-project). Re-reading the known folders needs no ddev call.
-          if (this.accessLevel !== "read") this.refreshFrameworkTools({ knownDirs: true });
-        }
+    const config = {
+      description: tool.description,
+      // Strict: unknown fields (e.g. project_name in single-project mode) are rejected.
+      inputSchema: z.object(shape).strict(),
+      annotations: tool.annotations(this.accessLevel),
+    };
+    const callback = async (args: Record<string, unknown>): Promise<CallToolResult> => {
+      const startedAt = Date.now();
+      let project: ProjectTarget | undefined;
+      let result: CallToolResult;
+      try {
+        project = await this.resolveTarget(args.project_name as string | undefined);
+        // The tool list follows the workspace, but project_name can point elsewhere.
+        const laravel = tool.requires ? await laravelForTarget(project, tool.requires.package) : undefined;
+        result = await tool.handler(args, { accessLevel: this.accessLevel, project, laravel });
+      } catch (error) {
+        result = errorResult(error);
+      } finally {
+        // A write may have turned a project into a Laravel app or added a package
+        // (composer require, create-project). Re-reading the known folders needs no ddev call.
+        if (this.accessLevel !== "read") this.refreshFrameworkTools({ knownDirs: true });
       }
-    );
+      return this.withUiMeta(tool, result, startedAt, project);
+    };
+
+    const view = this.uiView(tool);
+    const handle = view
+      ? registerAppTool(this.server, tool.name, { ...config, _meta: { ui: { resourceUri: UI_VIEWS[view].uri } } }, callback)
+      : this.server.registerTool(tool.name, config, callback);
     if (tool.requires) {
       handle.disable();
       this.frameworkTools.push({ tool, handle });
+    }
+  }
+
+  /** The MCP Apps view of a tool, if the UI is enabled. */
+  private uiView(tool: ToolDefinition): UiView | undefined {
+    return this.config.uiDir ? tool.ui : undefined;
+  }
+
+  /**
+   * Add what the tool's view needs (timing, outcome, the tool's own data) to
+   * `_meta`, or drop UI data when the tool has no view. `content` is never touched.
+   */
+  private withUiMeta(tool: ToolDefinition, result: CallToolResult, startedAt: number, project?: ProjectTarget): CallToolResult {
+    const { [UI_DATA_KEY]: data, ...otherMeta } = result._meta ?? {};
+    if (!this.uiView(tool)) {
+      if (data === undefined) return result;
+      const { _meta: _dropped, ...rest } = result;
+      return Object.keys(otherMeta).length > 0 ? { ...rest, _meta: otherMeta } : rest;
+    }
+    const finishedAt = Date.now();
+    const uiData = {
+      tool: tool.name,
+      ok: result.isError !== true,
+      finished_at: new Date(finishedAt).toISOString(),
+      duration_ms: finishedAt - startedAt,
+      project: project?.name ?? null,
+      ...(data && typeof data === "object" ? data : {}),
+    };
+    return { ...result, _meta: { ...otherMeta, [UI_DATA_KEY]: uiData } };
+  }
+
+  /** One HTML resource per view (MCP Apps); the files come from the UI build. */
+  private registerUiResources(dir: string): void {
+    for (const view of Object.keys(UI_VIEWS) as UiView[]) {
+      const { uri, title } = UI_VIEWS[view];
+      registerAppResource(this.server, title, uri, { description: `${title} (MCP Apps view)`, mimeType: RESOURCE_MIME_TYPE }, () => ({
+        contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: readUiHtml(dir, view) }],
+      }));
     }
   }
 

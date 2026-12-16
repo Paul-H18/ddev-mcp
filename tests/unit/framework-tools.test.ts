@@ -2,7 +2,6 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFakeDdev, type FakeDdev } from "./helpers/fake-ddev.js";
 import { connect } from "./helpers/client.js";
 import { makeLaravelApp, makePlainProject } from "./helpers/laravel-fixture.js";
@@ -73,7 +72,7 @@ test("the tool list follows the client's roots", async () => {
   expect(await laravelNames(mcp)).toEqual([]);
 
   let changes = 0;
-  mcp.client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+  mcp.client.setNotificationHandler("notifications/tools/list_changed", () => {
     changes++;
   });
   await mcp.setRoots([uri(join(laravel, "app"))]);
